@@ -1,0 +1,342 @@
+"""Tickets: staff file them, FRIME AI triages and routes them, MIS works them.
+
+Every change writes a ticket_event, so each ticket carries its full history:
+who opened it, how it was triaged, who it went to, when it was first attended,
+every comment, every status change and how it was resolved. Internal notes are
+visible to MIS only.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime, timedelta
+from typing import Callable
+
+from .audit import AuditLog
+from .guardrails import IDENTITY_METHODS, is_password_reset, redact_secrets
+from .kb import KnowledgeBase
+from .roster import Denied, NotFound, Person, Roster
+from .triage import PRIORITY_NAMES, SLA, due_times, route, triage
+
+OPEN_STATES = ("open", "in_progress", "waiting")
+STAFF_REOPEN_DAYS = 7
+
+
+class TicketService:
+    def __init__(self, conn: sqlite3.Connection, roster: Roster, kb: KnowledgeBase,
+                 audit: AuditLog, clock: Callable[[], datetime]):
+        self.conn = conn
+        self.roster = roster
+        self.kb = kb
+        self.audit = audit
+        self.clock = clock
+
+    # ---------- helpers ----------
+    def _now(self) -> str:
+        return self.clock().isoformat()
+
+    def _next_number(self) -> str:
+        year = self.clock().year
+        n = self.conn.execute("SELECT COUNT(*) FROM tickets WHERE number LIKE ?",
+                              (f"MIS-{year}-%",)).fetchone()[0]
+        return f"MIS-{year}-{n + 1:04d}"
+
+    def _row(self, number: str) -> sqlite3.Row:
+        r = self.conn.execute("SELECT * FROM tickets WHERE number=?",
+                              (number.strip().upper(),)).fetchone()
+        if r is None:
+            raise NotFound(f"No ticket {number}.")
+        return r
+
+    def _event(self, ticket_id: int, actor: str, kind: str, body: str = "",
+               internal: bool = False, **meta) -> None:
+        self.conn.execute(
+            "INSERT INTO ticket_events (ticket_id,ts,actor_id,kind,internal,body,meta)"
+            " VALUES (?,?,?,?,?,?,?)",
+            (ticket_id, self._now(), actor, kind, int(internal), body,
+             json.dumps(meta, ensure_ascii=False)))
+
+    def _can_view(self, t: sqlite3.Row, viewer: Person) -> bool:
+        return viewer.is_mis or t["requester_id"] == viewer.person_id
+
+    def _name(self, person_id: str | None) -> str:
+        if not person_id:
+            return "MIS (unassigned)"
+        if person_id == "FRIME":
+            return "FRIME AI"
+        try:
+            return self.roster.get(person_id).name
+        except NotFound:
+            return person_id
+
+    # ---------- staff ----------
+    def create(self, requester: Person, subject: str, description: str, *,
+               location: str = "", asset_tag: str = "", category: str | None = None,
+               property_code: str | None = None, channel: str = "portal",
+               password_reset: bool | None = None, self_help: list[str] | None = None) -> dict:
+        subject, s1 = redact_secrets(subject.strip())
+        description, s2 = redact_secrets(description.strip())
+        if not subject and not description:
+            raise Denied("Please describe the problem.")
+        subject = subject or description[:80]
+        text = f"{subject}\n{description}"
+        reset = is_password_reset(text) if password_reset is None else password_reset
+        tri = triage(self.conn, requester, text, category, property_code, reset)
+        assignee, route_reason = route(self.conn, self.roster, tri.category, tri.property,
+                                       tri.priority)
+        created = self.clock()
+        attend_due, resolve_due = due_times(created, tri.priority)
+        number = self._next_number()
+        cur = self.conn.execute(
+            "INSERT INTO tickets (number,requester_id,property,dept,location,asset_tag,category,"
+            "priority,subject,description,status,assigned_to,channel,triage_reason,"
+            "identity_required,created_at,attend_due,resolve_due)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (number, requester.person_id, tri.property, requester.dept, location.strip(),
+             asset_tag.strip(), tri.category, tri.priority, subject, description, "open",
+             assignee, channel, tri.reason, int(tri.identity_required),
+             created.isoformat(), attend_due.isoformat(), resolve_due.isoformat()))
+        tid = cur.lastrowid
+        self._event(tid, requester.person_id, "created", description, channel=channel)
+        if self_help:
+            self._event(tid, "FRIME", "note",
+                        f"Self-help tried first: {', '.join(self_help)}. Did not fix it.")
+        self._event(tid, "FRIME", "triaged",
+                    f"{PRIORITY_NAMES[tri.priority]}, {tri.category}, {tri.property}. {tri.reason}.",
+                    priority=tri.priority, category=tri.category)
+        self._event(tid, "FRIME", "assigned", route_reason, to=assignee)
+        if tri.identity_required:
+            self._event(tid, "FRIME", "note",
+                        "Identity check required before any reset. FRIME AI does not reset passwords.")
+        if tri.priority == "P1" or assignee is None:
+            heads = [p.person_id for p in self.roster.admins()]
+            self._event(tid, "FRIME", "escalated",
+                        "MIS Head notified" + (" (P1)" if tri.priority == "P1" else " (no tech matched)"),
+                        internal=True, notify=heads)
+        self.conn.commit()
+        self.audit.log("ticket.created", requester.person_id, requester.role, number=number,
+                       priority=tri.priority, category=tri.category, property=tri.property,
+                       assigned_to=assignee, channel=channel, secret_redacted=s1 or s2)
+        return self.view(number, requester)
+
+    def mine(self, person: Person) -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT * FROM tickets WHERE requester_id=? ORDER BY id DESC", (person.person_id,))
+        return [self._summary(r) for r in rows]
+
+    def confirm_fixed(self, number: str, requester: Person) -> dict:
+        t = self._row(number)
+        if t["requester_id"] != requester.person_id:
+            raise Denied("Only the person who filed the ticket can confirm the fix.")
+        if t["status"] != "resolved":
+            raise Denied("The ticket is not resolved yet.")
+        self.conn.execute("UPDATE tickets SET status='closed', closed_at=? WHERE id=?",
+                          (self._now(), t["id"]))
+        self._event(t["id"], requester.person_id, "closed", "Requester confirmed the fix.")
+        self.conn.commit()
+        self.audit.log("ticket.closed", requester.person_id, requester.role, number=t["number"])
+        return self.view(t["number"], requester)
+
+    def reopen(self, number: str, person: Person, reason: str) -> dict:
+        t = self._row(number)
+        if not self._can_view(t, person):
+            raise Denied("You can only reopen your own tickets.")
+        if t["status"] not in ("resolved", "closed"):
+            raise Denied("The ticket is still open.")
+        if not person.is_mis:
+            resolved = datetime.fromisoformat(t["resolved_at"])
+            if self.clock() - resolved > timedelta(days=STAFF_REOPEN_DAYS):
+                raise Denied(f"Tickets can be reopened within {STAFF_REOPEN_DAYS} days. Please open a new one.")
+        reason, _ = redact_secrets(reason)
+        self.conn.execute(
+            "UPDATE tickets SET status='open', resolved_at=NULL, closed_at=NULL WHERE id=?",
+            (t["id"],))
+        self._event(t["id"], person.person_id, "reopened", reason)
+        self.conn.commit()
+        self.audit.log("ticket.reopened", person.person_id, person.role, number=t["number"])
+        return self.view(t["number"], person)
+
+    # ---------- shared ----------
+    def comment(self, number: str, person: Person, body: str, internal: bool = False) -> dict:
+        t = self._row(number)
+        if not self._can_view(t, person):
+            raise Denied("You can only comment on your own tickets.")
+        if internal and not person.is_mis:
+            raise Denied("Only MIS can add internal notes.")
+        body, redacted = redact_secrets(body.strip())
+        if not body:
+            raise Denied("Comment is empty.")
+        self._event(t["id"], person.person_id, "comment", body, internal=internal)
+        self.conn.commit()
+        self.audit.log("ticket.comment", person.person_id, person.role, number=t["number"],
+                       internal=internal, secret_redacted=redacted)
+        return self.view(t["number"], person)
+
+    def view(self, number: str, viewer: Person) -> dict:
+        t = self._row(number)
+        if not self._can_view(t, viewer):
+            raise Denied("You can only view tickets you filed.")
+        d = self._summary(t)
+        evs = self.conn.execute(
+            "SELECT * FROM ticket_events WHERE ticket_id=? ORDER BY id", (t["id"],))
+        d["events"] = [
+            {"ts": e["ts"], "actor": self._name(e["actor_id"]), "actor_id": e["actor_id"],
+             "kind": e["kind"], "body": e["body"], "internal": bool(e["internal"]),
+             "meta": json.loads(e["meta"])}
+            for e in evs if viewer.is_mis or not e["internal"]]
+        return d
+
+    def _summary(self, t: sqlite3.Row) -> dict:
+        d = dict(t)
+        d["assignee_name"] = self._name(t["assigned_to"])
+        d["requester_name"] = self._name(t["requester_id"])
+        d["priority_name"] = PRIORITY_NAMES[t["priority"]]
+        now = self.clock()
+        d["attend_overdue"] = (t["first_attended_at"] is None and t["status"] in OPEN_STATES
+                               and now > datetime.fromisoformat(t["attend_due"]))
+        d["resolve_overdue"] = (t["status"] in OPEN_STATES
+                                and now > datetime.fromisoformat(t["resolve_due"]))
+        if t["first_attended_at"]:
+            d["minutes_to_attend"] = round((datetime.fromisoformat(t["first_attended_at"])
+                                            - datetime.fromisoformat(t["created_at"])).total_seconds() / 60)
+        else:
+            d["minutes_to_attend"] = None
+        return d
+
+    # ---------- MIS ----------
+    def queue(self, viewer: Person, status: str | None = "active", property_code: str | None = None,
+              assigned_to: str | None = None) -> list[dict]:
+        self.roster.require_mis(viewer)
+        sql, args = "SELECT * FROM tickets WHERE 1=1", []
+        if status == "active":
+            sql += " AND status IN ('open','in_progress','waiting')"
+        elif status:
+            sql += " AND status=?"
+            args.append(status)
+        if property_code:
+            sql += " AND property=?"
+            args.append(property_code)
+        if assigned_to:
+            sql += " AND assigned_to=?"
+            args.append(assigned_to)
+        sql += " ORDER BY priority, created_at"
+        return [self._summary(r) for r in self.conn.execute(sql, args)]
+
+    def attend(self, number: str, tech: Person) -> dict:
+        self.roster.require_mis(tech)
+        t = self._row(number)
+        if t["status"] not in OPEN_STATES:
+            raise Denied(f"{t['number']} is {t['status']}.")
+        updates = {"status": "in_progress"}
+        if t["first_attended_at"] is None:
+            updates["first_attended_at"] = self._now()
+        if t["assigned_to"] is None:
+            updates["assigned_to"] = tech.person_id
+        sets = ", ".join(f"{k}=?" for k in updates)
+        self.conn.execute(f"UPDATE tickets SET {sets} WHERE id=?", (*updates.values(), t["id"]))
+        self._event(t["id"], tech.person_id, "attended", f"{tech.name} is working on it.")
+        self.conn.commit()
+        self.audit.log("ticket.attended", tech.person_id, tech.role, number=t["number"])
+        return self.view(t["number"], tech)
+
+    def assign(self, number: str, actor: Person, to_person_id: str) -> dict:
+        self.roster.require_mis(actor)
+        to = self.roster.get(to_person_id)
+        if not to.is_mis:
+            raise Denied("Tickets can only go to MIS staff.")
+        t = self._row(number)
+        self.conn.execute("UPDATE tickets SET assigned_to=? WHERE id=?", (to.person_id, t["id"]))
+        self._event(t["id"], actor.person_id, "assigned", f"Assigned to {to.name}.", to=to.person_id)
+        self.conn.commit()
+        self.audit.log("ticket.assigned", actor.person_id, actor.role, number=t["number"],
+                       to=to.person_id)
+        return self.view(t["number"], actor)
+
+    def set_status(self, number: str, tech: Person, status: str, note: str = "") -> dict:
+        self.roster.require_mis(tech)
+        if status not in ("waiting", "in_progress"):
+            raise Denied("Use resolve to close a ticket.")
+        t = self._row(number)
+        self.conn.execute("UPDATE tickets SET status=? WHERE id=?", (status, t["id"]))
+        self._event(t["id"], tech.person_id, "status", note or f"Status: {status}.", status=status)
+        self.conn.commit()
+        self.audit.log("ticket.status", tech.person_id, tech.role, number=t["number"], status=status)
+        return self.view(t["number"], tech)
+
+    def retriage(self, number: str, tech: Person, category: str | None = None,
+                 priority: str | None = None, note: str = "") -> dict:
+        self.roster.require_mis(tech)
+        t = self._row(number)
+        cat = category or t["category"]
+        pri = priority or t["priority"]
+        if pri not in SLA:
+            raise Denied("Priority must be P1 to P4.")
+        attend_due, resolve_due = due_times(datetime.fromisoformat(t["created_at"]), pri)
+        self.conn.execute(
+            "UPDATE tickets SET category=?, priority=?, attend_due=?, resolve_due=? WHERE id=?",
+            (cat, pri, attend_due.isoformat(), resolve_due.isoformat(), t["id"]))
+        self._event(t["id"], tech.person_id, "triaged",
+                    f"Re-triaged to {PRIORITY_NAMES[pri]}, {cat}. {note}".strip(),
+                    priority=pri, category=cat)
+        self.conn.commit()
+        self.audit.log("ticket.retriaged", tech.person_id, tech.role, number=t["number"],
+                       priority=pri, category=cat, before=[t["priority"], t["category"]])
+        return self.view(t["number"], tech)
+
+    def verify_identity(self, number: str, tech: Person, method: str) -> dict:
+        self.roster.require_mis(tech)
+        if method not in IDENTITY_METHODS:
+            raise Denied("Pick how you verified the person: " + ", ".join(IDENTITY_METHODS))
+        t = self._row(number)
+        if t["requester_id"] == tech.person_id:
+            raise Denied("Another MIS person must verify your own reset.")
+        self.conn.execute(
+            "UPDATE tickets SET identity_verified_by=?, identity_method=? WHERE id=?",
+            (tech.person_id, method, t["id"]))
+        self._event(t["id"], tech.person_id, "identity_verified", IDENTITY_METHODS[method],
+                    method=method)
+        self.conn.commit()
+        self.audit.log("ticket.identity_verified", tech.person_id, tech.role,
+                       number=t["number"], method=method)
+        return self.view(t["number"], tech)
+
+    def resolve(self, number: str, tech: Person, resolution: str,
+                propose_kb: dict | None = None) -> dict:
+        self.roster.require_mis(tech)
+        t = self._row(number)
+        if t["status"] not in OPEN_STATES:
+            raise Denied(f"{t['number']} is already {t['status']}.")
+        resolution, _ = redact_secrets(resolution.strip())
+        if not resolution:
+            raise Denied("Write what fixed it, so FRIME AI can learn from it.")
+        if t["identity_required"] and not t["identity_verified_by"]:
+            raise Denied("Verify the person's identity first (password or account reset).")
+        if propose_kb and t["identity_required"]:
+            raise Denied("Account resets are not turned into self-help articles.")
+        now = self._now()
+        first = t["first_attended_at"] or now
+        self.conn.execute(
+            "UPDATE tickets SET status='resolved', resolved_at=?, resolution=?,"
+            " first_attended_at=?, assigned_to=COALESCE(assigned_to, ?) WHERE id=?",
+            (now, resolution, first, tech.person_id, t["id"]))
+        self._event(t["id"], tech.person_id, "resolved", resolution)
+        kb_no = None
+        if propose_kb:
+            kb_no = self.kb.add(
+                title=propose_kb.get("title") or t["subject"],
+                category=propose_kb.get("category") or t["category"],
+                keywords=propose_kb.get("keywords") or t["subject"],
+                symptoms=propose_kb.get("symptoms") or t["description"],
+                steps=propose_kb.get("steps") or resolution,
+                escalate=propose_kb.get("escalate", "If this does not fix it, open a ticket."),
+                status="pending", source="ticket", source_ticket=t["number"],
+                created_by=tech.person_id)
+            self.conn.execute("UPDATE tickets SET kb_ref=? WHERE id=?", (kb_no, t["id"]))
+            self._event(t["id"], tech.person_id, "kb_proposed",
+                        f"Fix proposed as {kb_no}; waiting for MIS approval.", internal=True,
+                        kb_no=kb_no)
+        self.conn.commit()
+        self.audit.log("ticket.resolved", tech.person_id, tech.role, number=t["number"],
+                       kb_proposed=kb_no)
+        return self.view(t["number"], tech)

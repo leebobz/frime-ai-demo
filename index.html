@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FRIME AI · Solea MIS Help Desk</title>
+<style>
+:root{--ink:#1d1d1f;--muted:#6b7280;--line:#e5e7eb;--soft:#f7f7f8;--accent:#c2410c;--accent-soft:#fff3ec;
+--p1:#b91c1c;--p2:#c2410c;--p3:#374151;--p4:#6b7280;--ok:#15803d}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:#fff;font-size:14px}
+header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:12px 22px;border-bottom:1px solid var(--line)}
+.brand b{font-size:19px;letter-spacing:.5px}.brand b span{color:var(--accent)}
+.brand small{display:block;color:var(--muted);font-size:11px}
+.tag{font-size:11px;color:var(--accent);border:1px solid #fed7aa;border-radius:99px;padding:2px 8px}
+header .right{margin-left:auto;display:flex;gap:10px;align-items:center;color:var(--muted);font-size:12px}
+nav{display:flex;gap:4px;padding:0 22px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+nav button{background:none;border:none;border-bottom:2px solid transparent;padding:11px 12px;font:inherit;color:var(--muted);cursor:pointer}
+nav button.on{color:var(--ink);border-bottom-color:var(--accent);font-weight:600}
+main{padding:20px 22px;max-width:1280px}
+section{display:none}section.on{display:block}
+h2{font-size:16px;margin:0 0 12px}h3{font-size:14px;margin:18px 0 8px}
+input,select,textarea,button{font:inherit}
+input,select,textarea{border:1px solid #d4d4d8;border-radius:8px;padding:8px 10px;background:#fff;color:var(--ink)}
+textarea{width:100%;min-height:70px;resize:vertical}
+button.b{background:var(--accent);color:#fff;border:1px solid var(--accent);border-radius:8px;padding:8px 14px;cursor:pointer}
+button.g{background:#fff;color:var(--ink);border:1px solid #d4d4d8;border-radius:8px;padding:7px 12px;cursor:pointer}
+button.g:hover{border-color:var(--accent)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+@media(max-width:900px){.cols{grid-template-columns:1fr}}
+.card{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
+.muted{color:var(--muted)}.small{font-size:12px}
+.hit{padding:10px 0;border-bottom:1px solid var(--line);cursor:pointer}.hit:hover b{color:var(--accent)}
+.steps{white-space:pre-wrap;line-height:1.55}
+#chatlog{height:430px;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--soft)}
+.msg{max-width:88%;margin:0 0 10px;padding:9px 12px;border-radius:12px;white-space:pre-wrap;line-height:1.45}
+.me{margin-left:auto;background:#fff;border:1px solid var(--line)}
+.bot{background:#fff;border-left:3px solid var(--accent)}
+.bot .src{display:block;margin-top:6px;font-size:11px;color:var(--muted)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.chips button{font-size:12px;margin:6px 6px 0 0}
+table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:12px;color:var(--muted);font-weight:600}
+tr.click{cursor:pointer}tr.click:hover{background:var(--soft)}
+.pri{font-size:11px;font-weight:700;border-radius:6px;padding:2px 6px;color:#fff}
+.P1{background:var(--p1)}.P2{background:var(--p2)}.P3{background:var(--p3)}.P4{background:var(--p4)}
+.st{font-size:11px;border:1px solid var(--line);border-radius:99px;padding:1px 8px}
+.late{color:var(--p1);font-weight:600;font-size:11px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px 18px;margin:10px 0}
+.grid div span{display:block;font-size:11px;color:var(--muted)}
+.ev{border-left:2px solid var(--line);padding:2px 0 10px 12px;margin-left:4px}
+.ev.int{border-left-color:#fbbf24;background:#fffbeb}
+.ev b{font-weight:600}.ev .k{font-size:11px;color:var(--muted)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+.tile{border:1px solid var(--line);border-radius:12px;padding:12px 14px}.tile b{font-size:24px;display:block}
+.tile span{font-size:12px;color:var(--muted)}
+#toast{position:fixed;right:20px;bottom:20px;background:var(--ink);color:#fff;padding:10px 14px;border-radius:10px;display:none;max-width:420px}
+label.f{display:block;margin:10px 0 4px;font-size:12px;color:var(--muted)}
+.full{width:100%}
+</style>
+</head>
+<body>
+<div id="boot" style="position:fixed;inset:0;background:#fff;display:flex;align-items:center;justify-content:center;z-index:50;font-family:system-ui,sans-serif;color:#1d1d1f">
+ <div style="text-align:center"><b style="font-size:22px">FRIME <span style="color:#c2410c">AI</span></b>
+ <p id="bootmsg" style="color:#6b7280">Starting FRIME AI in your browser. The first load takes a few seconds.</p></div></div>
+<div style="background:#fff3ec;color:#9a3412;font-size:12px;padding:6px 22px;border-bottom:1px solid #fed7aa">
+ Demo: runs entirely in your browser on sample data. No AI is connected, and nothing is saved: reloading the page starts fresh.</div>
+<script src="https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.js"></script>
+<script>
+const FRIME_FILES = ["frime/__init__.py", "frime/agent.py", "frime/app.py", "frime/audit.py", "frime/browser.py", "frime/config.py", "frime/data/seed.json", "frime/db.py", "frime/guardrails.py", "frime/kb.py", "frime/lang.py", "frime/model/__init__.py", "frime/model/base.py", "frime/model/claude_api.py", "frime/model/mock.py", "frime/roster.py", "frime/tickets.py", "frime/triage.py", "frime/web.py"];
+window.frimeReady = (async () => {
+  const py = await loadPyodide({indexURL: "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/"});
+  for (const f of FRIME_FILES) {
+    const text = await (await fetch(f)).text();
+    py.FS.mkdirTree("/home/pyodide/" + f.split("/").slice(0, -1).join("/"));
+    py.FS.writeFile("/home/pyodide/" + f, text);
+  }
+  py.runPython("import sys; sys.path.insert(0, '/home/pyodide')\nfrom frime.browser import call");
+  return py.globals.get("call");
+})();
+window.frimeBridge = async (method, path, person, body) => {
+  const call = await window.frimeReady;
+  return JSON.parse(call(method, path, person, body || ""));
+};
+window.frimeReady.then(() => document.getElementById("boot").remove())
+  .catch(e => { document.getElementById("bootmsg").textContent = "FRIME AI could not start: " + e; });
+</script>
+<header>
+  <div class="brand"><b>FRIME <span>AI</span></b><small>Solea MIS Help Desk · Always Alert. Always Ready. Always Reliable.</small></div>
+  <span class="tag">prototype · sample data</span>
+  <div class="right">Signed in as <select id="who"></select><span id="backend"></span></div>
+</header>
+<nav id="nav"></nav>
+<main>
+
+<section id="help">
+  <div class="cols">
+    <div>
+      <h2>Search the knowledge base</h2>
+      <input id="kbq" class="full" placeholder="e.g. printer paper jam, walay internet, hindi gumagana ang mouse" autocomplete="off">
+      <div id="kbhits" class="small"></div>
+      <div id="kbart"></div>
+    </div>
+    <div>
+      <h2>Chat with FRIME AI</h2>
+      <div id="chatlog"></div>
+      <form id="chatf" class="row" style="margin-top:10px">
+        <input id="chatq" style="flex:1" placeholder="Tell FRIME AI what's wrong (English, Bisaya or Taglish)" autocomplete="off">
+        <button class="b">Send</button>
+      </form>
+      <div class="chips" id="chips"></div>
+    </div>
+  </div>
+</section>
+
+<section id="newt">
+  <h2>Open a ticket</h2>
+  <div class="card" style="max-width:640px">
+    <label class="f">What's the problem? (one line)</label><input id="nt_subject" class="full">
+    <label class="f">Details: what happened, since when, any error message</label><textarea id="nt_desc"></textarea>
+    <div class="cols" style="gap:12px">
+      <div><label class="f">Location (office, outlet, room)</label><input id="nt_loc" class="full"></div>
+      <div><label class="f">Asset or printer ID tag (if any)</label><input id="nt_tag" class="full"></div>
+      <div><label class="f">Category (optional, FRIME AI can decide)</label><select id="nt_cat" class="full"></select></div>
+      <div><label class="f">Property (optional, default is yours)</label><select id="nt_prop" class="full"></select></div>
+    </div>
+    <p class="small muted">Never type a password here. MIS will never ask for it.</p>
+    <button class="b" id="nt_go">Submit ticket</button>
+  </div>
+</section>
+
+<section id="mine"><h2>My tickets</h2><div id="minelist"></div><div id="minedetail"></div></section>
+
+<section id="queue">
+  <h2>MIS queue</h2>
+  <div class="row" style="margin-bottom:10px">
+    <select id="qstatus"><option value="active">Active</option><option value="open">Open</option><option value="in_progress">In progress</option><option value="waiting">Waiting</option><option value="resolved">Resolved</option><option value="closed">Closed</option><option value="">All</option></select>
+    <select id="qprop"></select>
+    <label class="small"><input type="checkbox" id="qmine"> Assigned to me</label>
+    <button class="g" id="qgo">Refresh</button>
+  </div>
+  <div id="qlist"></div><div id="qdetail"></div>
+</section>
+
+<section id="kbadmin">
+  <h2>Knowledge base</h2>
+  <p class="small muted">FRIME AI answers only from approved articles. A fix becomes an article after another MIS person approves it.</p>
+  <h3>Waiting for approval</h3><div id="pending"></div>
+  <h3>Knowledge gaps (questions FRIME AI couldn't answer from the KB)</h3><div id="gaps"></div>
+  <h3>Approved articles</h3><div id="approved"></div>
+</section>
+
+<section id="dash"><h2>Dashboard</h2><div id="dashbody"></div></section>
+<section id="audit"><h2>Audit log</h2><div id="auditbody"></div></section>
+</main>
+<div id="toast"></div>
+
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let META=null, ME=null, SESSION=null;
+const SAMPLES=["Printer sa front desk nag paper jam","Walay internet akong laptop","Hindi gumagana yung mouse ko",
+ "Ayaw mo login sa OPERA, na lock na","Unsaon pag connect sa projector?","Walay internet tanan sa accounting office","my tickets"];
+
+async function api(path,opts={}){
+  const method=opts.body?"POST":"GET", person=ME?ME.person_id:"";
+  if(window.frimeBridge){ // in-browser build (GitHub Pages): same Python code via Pyodide
+    const r=await window.frimeBridge(method,path,person,opts.body?JSON.stringify(opts.body):"");
+    if(r.status>=400) throw new Error(r.body.error||r.status); return r.body;}
+  const r=await fetch(path,{method,headers:{"Content-Type":"application/json","X-Person":person},
+    body:opts.body?JSON.stringify(opts.body):undefined});
+  const j=await r.json(); if(!r.ok) throw new Error(j.error||r.status); return j;}
+function toast(t){const e=$("#toast");e.textContent=t;e.style.display="block";clearTimeout(e._t);e._t=setTimeout(()=>e.style.display="none",4200)}
+async function run(fn){try{return await fn()}catch(e){toast(e.message)}}
+const fmt=t=>t?esc(t.slice(0,16).replace("T"," ")):"—";
+const pri=p=>`<span class="pri ${esc(p)}">${esc(p)}</span>`;
+const st=s=>`<span class="st">${esc((s||"").replace("_"," "))}</span>`;
+const catName=c=>(META.categories.find(x=>x.code===c)||{name:c}).name;
+const propName=c=>(META.properties.find(x=>x.code===c)||{name:c}).name;
+const personName=id=>(META.people.find(p=>p.person_id===id)||{name:id||"—"}).name;
+
+const TABS=[["help","Get help",0],["newt","New ticket",0],["mine","My tickets",0],["queue","Queue",1],["kbadmin","Knowledge base",1],["dash","Dashboard",1],["audit","Audit",1]];
+function buildNav(){const n=$("#nav");n.innerHTML="";const mis=ME.role!=="staff";
+  TABS.filter(t=>!t[2]||mis).forEach(([id,label])=>{const b=document.createElement("button");b.textContent=label;b.dataset.id=id;b.onclick=()=>show(id);n.appendChild(b)});show("help")}
+function show(id){document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id===id));
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.id===id));
+  ({mine:loadMine,queue:loadQueue,kbadmin:loadKB,dash:loadDash,audit:loadAudit}[id]||(()=>{}))()}
+
+/* ---------- search ---------- */
+let kbTimer=null;
+$("#kbq").oninput=()=>{clearTimeout(kbTimer);kbTimer=setTimeout(searchKB,250)};
+async function searchKB(){const q=$("#kbq").value.trim();$("#kbart").innerHTML="";if(!q){$("#kbhits").innerHTML="";return}
+  const hits=await run(()=>api("/api/kb/search?q="+encodeURIComponent(q)));if(!hits)return;
+  $("#kbhits").innerHTML=hits.length?hits.map(h=>`<div class="hit" data-no="${esc(h.kb_no)}"><b>${esc(h.title)}</b> <span class="muted">${esc(h.kb_no)} · ${esc(catName(h.category))} · match ${Math.round(h.strength*100)}%</span><br><span class="muted">${esc(h.symptoms)}</span></div>`).join("")
+   :`<p class="muted">Nothing found. Try other words, or chat with FRIME AI.</p>`;
+  document.querySelectorAll(".hit").forEach(e=>e.onclick=()=>openArticle(e.dataset.no))}
+async function openArticle(no){const a=await run(()=>api("/api/kb/"+no));if(!a)return;
+  $("#kbart").innerHTML=`<div class="card"><b>${esc(a.title)}</b> <span class="muted small">${esc(a.kb_no)}</span>
+  <p class="muted">${esc(a.symptoms)}</p><div class="steps">${esc(a.steps)}</div><p><b>When to call MIS:</b> ${esc(a.escalate)}</p>
+  <div class="row"><button class="g" id="fbyes">Fixed it</button><button class="g" id="fbno">Still broken, open a ticket</button></div></div>`;
+  $("#fbyes").onclick=()=>run(async()=>{await api(`/api/kb/${no}/feedback`,{body:{helpful:true}});toast("Thanks. Logged as helpful.")});
+  $("#fbno").onclick=()=>run(async()=>{await api(`/api/kb/${no}/feedback`,{body:{helpful:false}});
+    $("#nt_subject").value=$("#kbq").value;$("#nt_desc").value=`Tried ${a.kb_no} (${a.title}); still not fixed.`;show("newt")})}
+
+/* ---------- chat ---------- */
+function bubble(cls,text,src){const d=document.createElement("div");d.className="msg "+cls;d.innerHTML=esc(text)+(src?`<span class="src">${esc(src)}</span>`:"");$("#chatlog").appendChild(d);d.scrollIntoView({block:"end"})}
+const SRC={kb:"Answered from an MIS-approved article (no AI call)",model:"AI answer, not yet checked by MIS · logged as a knowledge gap",model_error:"AI unavailable · logged as a knowledge gap",ticket:"Ticket opened",tickets:"From your tickets",system:"FRIME AI"};
+async function sendChat(t){bubble("me",t);const r=await run(()=>api("/api/chat",{body:{message:t,session_id:SESSION}}));if(!r)return;
+  SESSION=r.session_id;let src=SRC[r.source]||r.source;if(r.kb_no&&r.source==="kb")src+=` · ${r.kb_no} · match ${Math.round((r.strength||0)*100)}%`;bubble("bot",r.reply,src)}
+$("#chatf").onsubmit=e=>{e.preventDefault();const t=$("#chatq").value.trim();if(t){$("#chatq").value="";sendChat(t)}};
+SAMPLES.forEach(q=>{const b=document.createElement("button");b.className="g";b.textContent=q;b.onclick=()=>sendChat(q);$("#chips").appendChild(b)});
+
+/* ---------- new ticket ---------- */
+$("#nt_go").onclick=()=>run(async()=>{const t=await api("/api/tickets",{body:{subject:$("#nt_subject").value,description:$("#nt_desc").value,
+  location:$("#nt_loc").value,asset_tag:$("#nt_tag").value,category:$("#nt_cat").value,property:$("#nt_prop").value}});
+  ["#nt_subject","#nt_desc","#nt_loc","#nt_tag"].forEach(s=>$(s).value="");
+  toast(`Ticket ${t.number} opened (${t.priority_name}). Assigned to ${t.assignee_name}.`);show("mine");showTicket(t.number,"#minedetail")});
+
+/* ---------- lists ---------- */
+function ticketTable(list,target,detail){
+  if(!list.length){$(target).innerHTML=`<p class="muted">No tickets.</p>`;return}
+  $(target).innerHTML=`<table><tr><th>Ticket</th><th>Priority</th><th>Subject</th><th>Property</th><th>Status</th><th>With</th><th>Opened</th></tr>`+
+  list.map(t=>`<tr class="click" data-no="${esc(t.number)}"><td><b>${esc(t.number)}</b></td><td>${pri(t.priority)}</td><td>${esc(t.subject)}<br><span class="muted small">${esc(catName(t.category))}</span></td>
+  <td>${esc(t.property)}</td><td>${st(t.status)} ${t.attend_overdue?'<div class="late">not attended, past SLA</div>':""}${!t.attend_overdue&&t.resolve_overdue?'<div class="late">past resolve SLA</div>':""}</td>
+  <td>${esc(t.assignee_name)}</td><td>${fmt(t.created_at)}</td></tr>`).join("")+`</table>`;
+  document.querySelectorAll(target+" tr.click").forEach(r=>r.onclick=()=>showTicket(r.dataset.no,detail))}
+async function loadMine(){const l=await run(()=>api("/api/tickets/mine"));if(l)ticketTable(l,"#minelist","#minedetail")}
+async function loadQueue(){const p=new URLSearchParams({status:$("#qstatus").value,property:$("#qprop").value,assigned:$("#qmine").checked?ME.person_id:""});
+  const l=await run(()=>api("/api/queue?"+p));if(l)ticketTable(l,"#qlist","#qdetail")}
+$("#qgo").onclick=loadQueue;$("#qstatus").onchange=loadQueue;$("#qprop").onchange=loadQueue;$("#qmine").onchange=loadQueue;
+
+/* ---------- ticket detail ---------- */
+async function showTicket(no,target){const t=await run(()=>api("/api/tickets/"+no));if(!t)return;renderTicket(t,target)}
+function renderTicket(t,target){const mis=ME.role!=="staff";const open=["open","in_progress","waiting"].includes(t.status);
+  const ev=t.events.map(e=>`<div class="ev ${e.internal?"int":""}"><span class="k">${fmt(e.ts)} · ${esc(e.kind.replace("_"," "))}${e.internal?" · internal (MIS only)":""}</span><br><b>${esc(e.actor)}</b> ${esc(e.body)}</div>`).join("");
+  let actions="";
+  if(mis&&open){actions+=`<h3>MIS actions</h3><div class="row">
+    <button class="g" data-a="attend">Attend</button><button class="g" data-a="waiting">Set waiting</button>
+    <select id="asg">${META.people.filter(p=>p.role!=="staff").map(p=>`<option value="${esc(p.person_id)}" ${p.person_id===t.assigned_to?"selected":""}>${esc(p.name)}</option>`).join("")}</select><button class="g" data-a="assign">Assign</button>
+    <select id="rcat">${META.categories.map(c=>`<option value="${esc(c.code)}" ${c.code===t.category?"selected":""}>${esc(c.name)}</option>`).join("")}</select>
+    <select id="rpri">${["P1","P2","P3","P4"].map(p=>`<option ${p===t.priority?"selected":""}>${p}</option>`).join("")}</select><button class="g" data-a="retriage">Re-triage</button></div>`;
+    if(t.identity_required&&!t.identity_verified_by){actions+=`<div class="card" style="margin-top:10px;border-color:#fbbf24"><b>Identity check required.</b> FRIME AI does not reset passwords. Record how you verified this person before resolving.<div class="row" style="margin-top:8px"><select id="idm">${Object.entries(META.identity_methods).map(([k,v])=>`<option value="${esc(k)}">${esc(v)}</option>`).join("")}</select><button class="g" data-a="verify">Record verification</button></div></div>`}
+    actions+=`<div class="card" style="margin-top:10px"><b>Resolve</b><textarea id="res" placeholder="What fixed it? Write it so staff could do it next time."></textarea>
+    ${t.identity_required?"":`<label class="small"><input type="checkbox" id="tokb"> Save this fix to FRIME AI's knowledge base (another MIS person must approve it)</label>
+    <div id="kbf" style="display:none"><label class="f">Article title</label><input id="kbt" class="full" value="${esc(t.subject)}">
+    <label class="f">Search words (English, Bisaya, Taglish)</label><input id="kbk" class="full" value="${esc(t.subject)}">
+    <label class="f">Steps staff can do safely</label><textarea id="kbs"></textarea></div>`}
+    <div style="margin-top:8px"><button class="b" data-a="resolve">Resolve ticket</button></div></div>`}
+  if(!mis&&t.status==="resolved")actions+=`<div class="row" style="margin-top:10px"><button class="b" data-a="confirm">Confirm it's fixed</button></div>`;
+  if(["resolved","closed"].includes(t.status))actions+=`<div class="row" style="margin-top:10px"><input id="rr" placeholder="Why reopen?" style="flex:1"><button class="g" data-a="reopen">Reopen</button></div>`;
+  $(target).innerHTML=`<div class="card" style="margin-top:16px"><div class="row"><b style="font-size:16px">${esc(t.number)}</b>${pri(t.priority)} ${st(t.status)} <span>${esc(t.subject)}</span></div>
+  <div class="grid">
+   <div><span>Requester</span>${esc(t.requester_name)} · ${esc(t.dept)}</div><div><span>Property</span>${esc(propName(t.property))}</div>
+   <div><span>Location</span>${esc(t.location||"—")}</div><div><span>Asset tag</span>${esc(t.asset_tag||"—")}</div>
+   <div><span>Category</span>${esc(catName(t.category))}</div><div><span>With</span>${esc(t.assignee_name)}</div>
+   <div><span>Opened</span>${fmt(t.created_at)} via ${esc(t.channel)}</div><div><span>Attend by</span>${fmt(t.attend_due)} ${t.attend_overdue?'<span class="late">overdue</span>':""}</div>
+   <div><span>First attended</span>${fmt(t.first_attended_at)}${t.minutes_to_attend!=null?` (${t.minutes_to_attend} min)`:""}</div><div><span>Resolved</span>${fmt(t.resolved_at)}</div>
+   ${t.kb_ref?`<div><span>Knowledge base</span>${esc(t.kb_ref)}</div>`:""}${t.identity_required?`<div><span>Identity check</span>${t.identity_verified_by?esc(META.identity_methods[t.identity_method]):"required, not yet done"}</div>`:""}
+  </div>
+  ${mis?`<p class="small muted">Triage: ${esc(t.triage_reason)}</p>`:""}
+  <p class="steps">${esc(t.description)}</p>${t.resolution?`<p><b>Resolution:</b> ${esc(t.resolution)}</p>`:""}
+  <h3>History</h3>${ev}
+  <div class="row" style="margin-top:8px"><input id="cm" placeholder="Add a comment" style="flex:1">${mis?'<label class="small"><input type="checkbox" id="cmi"> internal</label>':""}<button class="g" data-a="comment">Comment</button></div>
+  ${actions}</div>`;
+  const box=$(target);const tokb=box.querySelector("#tokb");if(tokb)tokb.onchange=()=>{box.querySelector("#kbf").style.display=tokb.checked?"block":"none";const s=box.querySelector("#kbs");if(!s.value)s.value=box.querySelector("#res").value};
+  box.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>run(async()=>{const a=b.dataset.a;const v=s=>box.querySelector(s)?.value;let body={};
+    if(a==="comment")body={body:v("#cm"),internal:!!box.querySelector("#cmi")?.checked};
+    if(a==="assign")body={to:v("#asg")};
+    if(a==="retriage")body={category:v("#rcat"),priority:v("#rpri")};
+    if(a==="verify")body={method:v("#idm")};
+    if(a==="reopen")body={reason:v("#rr")};
+    if(a==="resolve"){body={resolution:v("#res")};if(box.querySelector("#tokb")?.checked)body.kb={title:v("#kbt"),keywords:v("#kbk"),steps:v("#kbs")||v("#res")}}
+    const path=a==="waiting"?`/api/tickets/${t.number}/status`:`/api/tickets/${t.number}/${a}`;if(a==="waiting")body={status:"waiting",note:"Waiting on parts, vendor or approval."};
+    const nt=await api(path,{body});renderTicket(nt,target);toast(`${nt.number}: ${a} done.`);if(target==="#qdetail")loadQueue();else loadMine()}))}
+
+/* ---------- knowledge base admin ---------- */
+async function loadKB(){const [p,g,a]=await Promise.all([api("/api/kb?status=pending"),api("/api/gaps"),api("/api/kb?status=approved")].map(x=>x.catch(e=>{toast(e.message);return[]})));
+  $("#pending").innerHTML=p.length?p.map(k=>`<div class="card" data-no="${esc(k.kb_no)}"><b>${esc(k.kb_no)} · ${esc(k.title)}</b> <span class="muted small">by ${esc(personName(k.created_by))}${k.source_ticket?" from "+esc(k.source_ticket):""} · ${esc(catName(k.category))}</span>
+   <label class="f">Search words</label><input class="full kk" value="${esc(k.keywords)}"><label class="f">Steps</label><textarea class="ks">${esc(k.steps)}</textarea>
+   <div class="row" style="margin-top:8px"><button class="b" data-r="1">Approve</button><button class="g" data-r="0">Reject</button><input class="kn" placeholder="Note (optional)" style="flex:1"></div></div>`).join(""):`<p class="muted">Nothing waiting.</p>`;
+  document.querySelectorAll("#pending .card").forEach(c=>c.querySelectorAll("[data-r]").forEach(b=>b.onclick=()=>run(async()=>{
+    await api(`/api/kb/${c.dataset.no}/review`,{body:{approve:b.dataset.r==="1",note:c.querySelector(".kn").value,edits:{keywords:c.querySelector(".kk").value,steps:c.querySelector(".ks").value}}});toast("Saved.");loadKB()})));
+  $("#gaps").innerHTML=g.length?g.map(x=>`<div class="card" data-id="${x.id}"><b>${esc(x.question)}</b> <span class="muted small">asked ${x.times_asked}× · last ${fmt(x.last_asked)} · ${esc(catName(x.category||"other"))}</span>
+   ${x.last_answer?`<details class="small"><summary>Last AI answer</summary><div class="steps">${esc(x.last_answer)}</div></details>`:""}
+   <details><summary class="small">Write an article for this</summary><label class="f">Title</label><input class="full gt"><label class="f">Steps</label><textarea class="gs">${esc(x.last_answer||"")}</textarea>
+   <label class="f">Category</label><select class="gc">${META.categories.map(c=>`<option value="${esc(c.code)}" ${c.code===x.category?"selected":""}>${esc(c.name)}</option>`).join("")}</select>
+   <button class="g gd">Submit for approval</button></details></div>`).join(""):`<p class="muted">No open gaps.</p>`;
+  document.querySelectorAll("#gaps .card").forEach(c=>{const b=c.querySelector(".gd");b.onclick=()=>run(async()=>{
+    const r=await api(`/api/gaps/${c.dataset.id}/draft`,{body:{title:c.querySelector(".gt").value,steps:c.querySelector(".gs").value,category:c.querySelector(".gc").value}});toast(`${r.kb_no} waiting for another MIS approver.`);loadKB()})});
+  $("#approved").innerHTML=`<table><tr><th>No.</th><th>Title</th><th>Category</th><th>Views</th><th>Helpful</th><th>Source</th></tr>`+a.map(k=>`<tr><td>${esc(k.kb_no)}</td><td>${esc(k.title)}</td><td>${esc(catName(k.category))}</td><td>${k.views}</td><td>${k.helpful} / ${k.helpful+k.not_helpful}</td><td>${esc(k.source)}${k.source_ticket?" · "+esc(k.source_ticket):""}</td></tr>`).join("")+`</table>`}
+
+/* ---------- dashboard / audit ---------- */
+async function loadDash(){const d=await run(()=>api("/api/dashboard"));if(!d)return;const P=["P1","P2","P3","P4"];
+  const tile=(v,l)=>`<div class="tile"><b>${v??"—"}</b><span>${esc(l)}</span></div>`;
+  $("#dashbody").innerHTML=`<div class="tiles">${tile(d.open_total,"Active tickets")}${tile(d.attend_overdue.length,"Not attended, past SLA")}${tile(d.avg_minutes_to_attend,"Avg minutes to first attend")}${tile(d.attended_within_sla_pct!=null?d.attended_within_sla_pct+"%":null,"Attended within SLA")}${tile(d.answers.kb_share_pct!=null?d.answers.kb_share_pct+"%":null,`Chat answers from KB (${d.answers.kb} KB / ${d.answers.model} AI)`)}${tile(d.pending_kb,"Fixes waiting for approval")}${tile(d.open_gaps,"Open knowledge gaps")}</div>
+  <h3>Active tickets by property and priority</h3><table><tr><th>Property</th>${P.map(p=>`<th>${pri(p)}</th>`).join("")}<th>Total</th></tr>${Object.entries(d.open_by_property).map(([k,r])=>`<tr><td>${esc(d.properties[k]||k)}</td>${P.map(p=>`<td>${r[p]||""}</td>`).join("")}<td><b>${P.reduce((s,p)=>s+r[p],0)}</b></td></tr>`).join("")}</table>
+  ${d.attend_overdue.length?`<h3>Not attended, past SLA</h3><table>${d.attend_overdue.map(t=>`<tr><td><b>${esc(t.number)}</b></td><td>${pri(t.priority)}</td><td>${esc(t.property)}</td><td>${esc(t.subject)}</td></tr>`).join("")}</table>`:""}`}
+async function loadAudit(){const a=await run(()=>api("/api/audit?n=80"));if(!a)return;
+  $("#auditbody").innerHTML=`<table><tr><th>Time</th><th>Who</th><th>Event</th><th>Detail</th></tr>${a.map(e=>`<tr><td class="small">${fmt(e.ts)}</td><td>${esc(e.actor_id||"system")}</td><td><b>${esc(e.event)}</b></td><td class="small muted">${esc(JSON.stringify(e.detail))}</td></tr>`).join("")}</table>`}
+
+/* ---------- start ---------- */
+(async()=>{META=await api("/api/meta");$("#backend").textContent="model: "+META.backend;
+  META.people.forEach(p=>{const o=document.createElement("option");o.value=p.person_id;o.textContent=`${p.person_id} · ${p.name} · ${p.dept} · ${p.property}`;$("#who").appendChild(o)});
+  const opt=(list,blank)=>`<option value="">${blank}</option>`+list.map(x=>`<option value="${esc(x.code)}">${esc(x.name)}</option>`).join("");
+  $("#nt_cat").innerHTML=opt(META.categories,"Let FRIME AI decide");$("#nt_prop").innerHTML=opt(META.properties,"My property");$("#qprop").innerHTML=opt(META.properties,"All properties");
+  const pick=()=>{ME=META.people.find(p=>p.person_id===$("#who").value);SESSION=null;$("#chatlog").innerHTML="";bubble("bot",`Hi! I'm FRIME AI, Solea MIS's help desk. Tell me what's wrong, in English, Bisaya or Taglish. I'll try the known fixes first, then open a ticket if needed.`);
+    ["#minedetail","#qdetail","#kbart","#kbhits"].forEach(s=>$(s).innerHTML="");buildNav()};
+  $("#who").onchange=pick;pick()})();
+</script>
+</body>
+</html>

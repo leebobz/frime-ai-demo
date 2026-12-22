@@ -1,0 +1,125 @@
+"""Wires FRIME AI together and seeds the sample data."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Callable
+
+from . import db
+from .agent import Frime
+from .audit import AuditLog
+from .config import SEED_FILE, Settings, load_settings, now
+from .kb import KnowledgeBase
+from .model import ModelAdapter, get_adapter
+from .roster import Roster
+from .tickets import OPEN_STATES, TicketService
+from .triage import PRIORITY_NAMES
+
+
+class Clock:
+    """Real time, or a fixed time that tests and the seeder can move."""
+
+    def __init__(self, fixed: datetime | None = None):
+        self.fixed = fixed
+
+    def __call__(self) -> datetime:
+        return self.fixed if self.fixed is not None else now()
+
+
+class FrimeApp:
+    def __init__(self, settings: Settings | None = None, db_path: str | Path | None = None,
+                 model: ModelAdapter | None = None, clock: Callable[[], datetime] | None = None,
+                 seed: bool = True):
+        self.settings = settings or load_settings()
+        self.clock = clock or Clock()
+        self.conn = db.connect(db_path if db_path is not None else self.settings.db_path)
+        self.audit = AuditLog(self.conn, self.clock)
+        self.roster = Roster(self.conn)
+        self.kb = KnowledgeBase(self.conn, self.clock, self.settings.four_eyes)
+        self.tickets = TicketService(self.conn, self.roster, self.kb, self.audit, self.clock)
+        self.model = model or get_adapter(self.settings)
+        self.frime = Frime(self.conn, self.kb, self.tickets, self.model, self.audit, self.clock,
+                           self.settings.kb_threshold)
+        if seed and not db.is_seeded(self.conn):
+            self.load_seed()
+
+    # ---------- seed ----------
+    def load_seed(self, path: Path = SEED_FILE) -> None:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        db.load_reference(self.conn, data)
+        for a in data["kb_articles"]:
+            self.kb.add(title=a["title"], category=a["category"], keywords=a["keywords"],
+                        symptoms=a["symptoms"], steps=a["steps"], escalate=a["escalate"],
+                        status="approved", source="seed", created_by="MA01")
+        # Replay sample tickets through the real service so history is consistent.
+        real_clock = self.clock
+        base = real_clock()
+        moving = Clock(base)
+        for svc in (self.tickets, self.kb, self.audit):
+            svc.clock = moving
+        try:
+            for spec in data["tickets"]:
+                moving.fixed = base - timedelta(minutes=spec["minutes_ago"])
+                req = self.roster.get(spec["requester"])
+                t = self.tickets.create(req, spec["subject"], spec["description"],
+                                        location=spec.get("location", ""),
+                                        asset_tag=spec.get("asset_tag", ""))
+                for act in spec["actions"]:
+                    moving.fixed = base - timedelta(minutes=act["minutes_ago"])
+                    who = self.roster.get(act["by"])
+                    n = t["number"]
+                    if act["do"] == "attend":
+                        self.tickets.attend(n, who)
+                    elif act["do"] == "comment":
+                        self.tickets.comment(n, who, act["body"], act.get("internal", False))
+                    elif act["do"] == "status":
+                        self.tickets.set_status(n, who, act["status"], act.get("body", ""))
+                    elif act["do"] == "resolve":
+                        self.tickets.resolve(n, who, act["resolution"], act.get("kb"))
+        finally:
+            for svc in (self.tickets, self.kb, self.audit):
+                svc.clock = real_clock
+        self.audit.log("seed.loaded", None, None, tickets=len(data["tickets"]),
+                       articles=len(data["kb_articles"]))
+
+    # ---------- dashboard ----------
+    def dashboard(self) -> dict:
+        c = self.conn
+        props = {r["code"]: r["name"] for r in c.execute("SELECT code,name FROM properties")}
+        active = c.execute("SELECT * FROM tickets WHERE status IN ('open','in_progress','waiting')").fetchall()
+        grid: dict[str, dict[str, int]] = {}
+        for t in active:
+            row = grid.setdefault(t["property"], {p: 0 for p in PRIORITY_NAMES})
+            row[t["priority"]] += 1
+        summaries = [self.tickets._summary(t) for t in active]
+        attended = c.execute("SELECT created_at, first_attended_at, attend_due FROM tickets"
+                             " WHERE first_attended_at IS NOT NULL").fetchall()
+        mins = [(datetime.fromisoformat(r["first_attended_at"])
+                 - datetime.fromisoformat(r["created_at"])).total_seconds() / 60 for r in attended]
+        within = sum(1 for r in attended if r["first_attended_at"] <= r["attend_due"])
+        answers = {r["answer_source"]: r["n"] for r in c.execute(
+            "SELECT answer_source, COUNT(*) n FROM chat_log WHERE speaker='frime'"
+            " GROUP BY answer_source")}
+        kb_answers = answers.get("kb", 0)
+        model_answers = answers.get("model", 0) + answers.get("model_error", 0)
+        return {
+            "properties": props,
+            "open_by_property": grid,
+            "open_total": len(active),
+            "attend_overdue": [{"number": s["number"], "priority": s["priority"],
+                                "property": s["property"], "subject": s["subject"]}
+                               for s in summaries if s["attend_overdue"]],
+            "avg_minutes_to_attend": round(sum(mins) / len(mins)) if mins else None,
+            "attended_within_sla_pct": round(100 * within / len(attended)) if attended else None,
+            "answers": {"kb": kb_answers, "model": model_answers,
+                        "kb_share_pct": round(100 * kb_answers / (kb_answers + model_answers))
+                        if kb_answers + model_answers else None},
+            "pending_kb": len(self.kb.list("pending")),
+            "approved_kb": len(self.kb.list("approved")),
+            "open_gaps": len(self.kb.gaps("open")),
+            "status_counts": {r["status"]: r["n"] for r in c.execute(
+                "SELECT status, COUNT(*) n FROM tickets GROUP BY status")},
+            "open_states": list(OPEN_STATES),
+        }
