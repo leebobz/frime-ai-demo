@@ -23,7 +23,8 @@ def _get() -> FrimeApp:
     global _app
     if _app is None:
         settings = Settings(model_backend="mock", model="", effort="medium",
-                            db_path=Path(":memory:"), kb_threshold=0.55, four_eyes=True)
+                            db_path=Path(":memory:"), kb_threshold=0.55, four_eyes=True,
+                            demo_mode=True)
         model = MockAdapter()
         model.name = "demo in your browser (no AI; sample answers)"
         _app = FrimeApp(settings, db_path=":memory:", model=model)

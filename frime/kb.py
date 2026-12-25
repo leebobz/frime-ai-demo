@@ -8,6 +8,9 @@
 * New fixes come from resolved tickets or from knowledge gaps (questions the KB
   could not answer). They start as PENDING and are invisible to search until an
   MIS person other than the author approves them (four-eyes rule).
+* A reviewer who changes the text does not approve it in the same step: the
+  edited article stays PENDING and needs someone who neither wrote nor edited it.
+* Every article's text passes the password filter before it is saved.
 
 Prototype search is keyword-based (BM25-style). Production adds a vector column
 (pgvector) and blends both scores; the approval flow stays the same.
@@ -21,9 +24,12 @@ from collections import Counter
 from datetime import datetime
 from typing import Callable
 
+from .guardrails import redact_secrets
 from .lang import concepts, stem
 from .roster import Denied, NotFound, Person
 
+TEXT_FIELDS = ("title", "keywords", "symptoms", "steps", "escalate")
+EDITABLE = TEXT_FIELDS + ("category",)
 FIELD_WEIGHTS = {"title": 3.0, "keywords": 3.0, "symptoms": 2.0, "steps": 1.0}
 # Words that describe where or when, not what. They do not count against a match.
 NOISE = {stem(w) for w in {
@@ -51,6 +57,9 @@ class KnowledgeBase:
             symptoms: str = "", escalate: str = "", status: str = "pending",
             source: str = "seed", source_ticket: str | None = None,
             created_by: str | None = None) -> str:
+        self._check_category(category)
+        title, keywords, symptoms, steps, escalate = (
+            redact_secrets(v)[0] for v in (title, keywords, symptoms, steps, escalate))
         cur = self.conn.execute(
             "INSERT INTO kb_articles (title,category,keywords,symptoms,steps,escalate,status,"
             "source,source_ticket,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
@@ -66,19 +75,31 @@ class KnowledgeBase:
 
     def review(self, kb_no: str, reviewer: Person, approve: bool, note: str = "",
                edits: dict | None = None) -> dict:
-        if not reviewer.is_mis:
-            raise Denied("Only MIS staff can approve knowledge base articles.")
+        if not reviewer.is_approver:
+            raise Denied("Only MIS approvers (Dy, Manuel and Giovanni) can approve or reject "
+                         "knowledge base fixes.")
         art = self.get(kb_no)
         if art["status"] != "pending":
             raise Denied(f"{kb_no} is already {art['status']}.")
         if self.four_eyes and art["created_by"] == reviewer.person_id:
             raise Denied("Another MIS person must approve this fix (nobody approves their own).")
-        if approve and edits:
-            allowed = {k: v for k, v in edits.items()
-                       if k in ("title", "keywords", "symptoms", "steps", "escalate", "category")
-                       and isinstance(v, str) and v.strip()}
-            for k, v in allowed.items():
+        if self.four_eyes and reviewer.person_id in self._editors(art):
+            raise Denied("You edited this fix, so another MIS person must approve it.")
+        changes = self._changes(art, edits) if approve else {}
+        if changes:
+            # Approving with new text would mean nobody else checked that text.
+            # Save the edit and leave the article pending for another person.
+            for k, v in changes.items():
                 self.conn.execute(f"UPDATE kb_articles SET {k}=? WHERE kb_no=?", (v, kb_no))
+            editors = self._editors(art) + [reviewer.person_id]
+            self.conn.execute(
+                "UPDATE kb_articles SET edited_by=?, edited_at=? WHERE kb_no=?",
+                (",".join(dict.fromkeys(editors)), self.clock().isoformat(), kb_no))
+            if self.four_eyes:
+                self.conn.execute("UPDATE kb_articles SET review_note=? WHERE kb_no=?",
+                                  (note, kb_no))
+                self.conn.commit()
+                return self.get(kb_no)
         self.conn.execute(
             "UPDATE kb_articles SET status=?, reviewed_by=?, reviewed_at=?, review_note=?"
             " WHERE kb_no=?",
@@ -86,6 +107,25 @@ class KnowledgeBase:
              self.clock().isoformat(), note, kb_no))
         self.conn.commit()
         return self.get(kb_no)
+
+    @staticmethod
+    def _editors(art: dict) -> list[str]:
+        return [p for p in (art.get("edited_by") or "").split(",") if p]
+
+    def _changes(self, art: dict, edits: dict | None) -> dict:
+        """Fields whose new text actually differs (the page always sends its boxes)."""
+        out = {}
+        for k, v in (edits or {}).items():
+            if k not in EDITABLE or not isinstance(v, str) or not v.strip():
+                continue
+            if k == "category":
+                v = v.strip()
+                self._check_category(v)   # an approver can't set a made-up category
+            else:
+                v = redact_secrets(v.strip())[0]
+            if v != (art.get(k) or "").strip():
+                out[k] = v
+        return out
 
     def retire(self, kb_no: str, admin: Person, note: str = "") -> dict:
         if not admin.is_admin:
@@ -95,10 +135,33 @@ class KnowledgeBase:
         self.conn.commit()
         return self.get(kb_no)
 
-    def feedback(self, kb_no: str, helpful: bool) -> None:
+    def feedback(self, kb_no: str, helpful: bool, person_id: str | None = None) -> bool:
+        """One vote per person, on approved articles only (FR-14). A person who
+        changes their mind moves their vote. Returns whether a count changed."""
+        art = self.get(kb_no)
+        if art["status"] != "approved":
+            raise Denied(f"{kb_no} is {art['status']}; only approved articles take feedback.")
         col = "helpful" if helpful else "not_helpful"
+        if person_id:
+            prev = self.conn.execute("SELECT helpful FROM kb_votes WHERE kb_no=? AND person_id=?",
+                                     (kb_no, person_id)).fetchone()
+            if prev is not None and bool(prev["helpful"]) == helpful:
+                return False
+            if prev is not None:
+                old = "helpful" if prev["helpful"] else "not_helpful"
+                self.conn.execute(f"UPDATE kb_articles SET {old}=MAX({old}-1,0) WHERE kb_no=?",
+                                  (kb_no,))
+            self.conn.execute(
+                "INSERT INTO kb_votes (kb_no,person_id,helpful,ts) VALUES (?,?,?,?)"
+                " ON CONFLICT(kb_no,person_id) DO UPDATE SET helpful=excluded.helpful, ts=excluded.ts",
+                (kb_no, person_id, int(helpful), self.clock().isoformat()))
         self.conn.execute(f"UPDATE kb_articles SET {col}={col}+1 WHERE kb_no=?", (kb_no,))
         self.conn.commit()
+        return True
+
+    def _check_category(self, category: str) -> None:
+        if not self.conn.execute("SELECT 1 FROM categories WHERE code=?", (category,)).fetchone():
+            raise ValueError(f"unknown category {category!r}")
 
     def record_view(self, kb_no: str) -> None:
         self.conn.execute("UPDATE kb_articles SET views=views+1 WHERE kb_no=?", (kb_no,))

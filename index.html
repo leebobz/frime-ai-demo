@@ -57,6 +57,7 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--soft)}
 #toast{position:fixed;right:20px;bottom:20px;background:var(--ink);color:#fff;padding:10px 14px;border-radius:10px;display:none;max-width:420px}
 label.f{display:block;margin:10px 0 4px;font-size:12px;color:var(--muted)}
 .full{width:100%}
+.pwnote{margin:8px 0 0;padding:6px 10px;border-left:3px solid #f59e0b;background:rgba(245,158,11,.08)}
 </style>
 </head>
 <body>
@@ -67,7 +68,7 @@ label.f{display:block;margin:10px 0 4px;font-size:12px;color:var(--muted)}
  Demo: runs entirely in your browser on sample data. No AI is connected, and nothing is saved: reloading the page starts fresh.</div>
 <script src="https://cdn.jsdelivr.net/pyodide/v314.0.8/full/pyodide.js"></script>
 <script>
-const FRIME_FILES = ["frime/__init__.py", "frime/agent.py", "frime/app.py", "frime/audit.py", "frime/browser.py", "frime/config.py", "frime/data/seed.json", "frime/db.py", "frime/guardrails.py", "frime/kb.py", "frime/lang.py", "frime/model/__init__.py", "frime/model/base.py", "frime/model/claude_api.py", "frime/model/mock.py", "frime/roster.py", "frime/tickets.py", "frime/triage.py", "frime/web.py"];
+const FRIME_FILES = ["frime/__init__.py", "frime/agent.py", "frime/app.py", "frime/audit.py", "frime/browser.py", "frime/config.py", "frime/data/seed.json", "frime/db.py", "frime/guardrails.py", "frime/kb.py", "frime/lang.py", "frime/model/__init__.py", "frime/model/base.py", "frime/model/claude_api.py", "frime/model/mock.py", "frime/roster.py", "frime/tickets.py", "frime/triage.py", "frime/vocab.py", "frime/web.py"];
 window.frimeReady = (async () => {
   const py = await loadPyodide({indexURL: "https://cdn.jsdelivr.net/pyodide/v314.0.8/full/"});
   for (const f of FRIME_FILES) {
@@ -108,6 +109,7 @@ window.frimeReady.then(() => document.getElementById("boot").remove())
         <input id="chatq" style="flex:1" placeholder="Tell FRIME AI what's wrong (English, Bisaya or Taglish)" autocomplete="off">
         <button class="b">Send</button>
       </form>
+      <p class="small pwnote" role="note"><b>Never type passwords or PINs here.</b> MIS will never ask for them. <span class="muted">Ayaw i-type ang imong password o PIN dinhi.</span></p>
       <div class="chips" id="chips"></div>
     </div>
   </div>
@@ -116,6 +118,7 @@ window.frimeReady.then(() => document.getElementById("boot").remove())
 <section id="newt">
   <h2>Open a ticket</h2>
   <div class="card" style="max-width:640px">
+    <p class="small pwnote" role="note"><b>Never type passwords or PINs here.</b> MIS will never ask for them. <span class="muted">Ayaw i-type ang imong password o PIN dinhi.</span></p>
     <label class="f">What's the problem? (one line)</label><input id="nt_subject" class="full">
     <label class="f">Details: what happened, since when, any error message</label><textarea id="nt_desc"></textarea>
     <div class="cols" style="gap:12px">
@@ -124,7 +127,6 @@ window.frimeReady.then(() => document.getElementById("boot").remove())
       <div><label class="f">Category (optional, FRIME AI can decide)</label><select id="nt_cat" class="full"></select></div>
       <div><label class="f">Property (optional, default is yours)</label><select id="nt_prop" class="full"></select></div>
     </div>
-    <p class="small muted">Never type a password here. MIS will never ask for it.</p>
     <button class="b" id="nt_go">Submit ticket</button>
   </div>
 </section>
@@ -275,11 +277,11 @@ function renderTicket(t,target){const mis=ME.role!=="staff";const open=["open","
 
 /* ---------- knowledge base admin ---------- */
 async function loadKB(){const [p,g,a]=await Promise.all([api("/api/kb?status=pending"),api("/api/gaps"),api("/api/kb?status=approved")].map(x=>x.catch(e=>{toast(e.message);return[]})));
-  $("#pending").innerHTML=p.length?p.map(k=>`<div class="card" data-no="${esc(k.kb_no)}"><b>${esc(k.kb_no)} · ${esc(k.title)}</b> <span class="muted small">by ${esc(personName(k.created_by))}${k.source_ticket?" from "+esc(k.source_ticket):""} · ${esc(catName(k.category))}</span>
+  $("#pending").innerHTML=p.length?p.map(k=>`<div class="card" data-no="${esc(k.kb_no)}"><b>${esc(k.kb_no)} · ${esc(k.title)}</b> <span class="muted small">by ${esc(personName(k.created_by))}${k.edited_by?", edited by "+k.edited_by.split(",").map(personName).map(esc).join(", "):""}${k.source_ticket?" from "+esc(k.source_ticket):""} · ${esc(catName(k.category))}</span>
    <label class="f">Search words</label><input class="full kk" value="${esc(k.keywords)}"><label class="f">Steps</label><textarea class="ks">${esc(k.steps)}</textarea>
-   <div class="row" style="margin-top:8px"><button class="b" data-r="1">Approve</button><button class="g" data-r="0">Reject</button><input class="kn" placeholder="Note (optional)" style="flex:1"></div></div>`).join(""):`<p class="muted">Nothing waiting.</p>`;
+   ${ME.approver?`<div class="row" style="margin-top:8px"><button class="b" data-r="1">Approve</button><button class="g" data-r="0">Reject</button><input class="kn" placeholder="Note (optional)" style="flex:1"></div>`:`<p class="small muted">Waiting for an approver (Dy, Manuel or Giovanni).</p>`}</div>`).join(""):`<p class="muted">Nothing waiting.</p>`;
   document.querySelectorAll("#pending .card").forEach(c=>c.querySelectorAll("[data-r]").forEach(b=>b.onclick=()=>run(async()=>{
-    await api(`/api/kb/${c.dataset.no}/review`,{body:{approve:b.dataset.r==="1",note:c.querySelector(".kn").value,edits:{keywords:c.querySelector(".kk").value,steps:c.querySelector(".ks").value}}});toast("Saved.");loadKB()})));
+    const r=await api(`/api/kb/${c.dataset.no}/review`,{body:{approve:b.dataset.r==="1",note:c.querySelector(".kn").value,edits:{keywords:c.querySelector(".kk").value,steps:c.querySelector(".ks").value}}});toast(r.status==="pending"?"Your edits are saved. Another MIS person must approve the new text.":"Saved.");loadKB()})));
   $("#gaps").innerHTML=g.length?g.map(x=>`<div class="card" data-id="${x.id}"><b>${esc(x.question)}</b> <span class="muted small">asked ${x.times_asked}× · last ${fmt(x.last_asked)} · ${esc(catName(x.category||"other"))}</span>
    ${x.last_answer?`<details class="small"><summary>Last AI answer</summary><div class="steps">${esc(x.last_answer)}</div></details>`:""}
    <details><summary class="small">Write an article for this</summary><label class="f">Title</label><input class="full gt"><label class="f">Steps</label><textarea class="gs">${esc(x.last_answer||"")}</textarea>
@@ -300,7 +302,7 @@ async function loadAudit(){const a=await run(()=>api("/api/audit?n=80"));if(!a)r
 
 /* ---------- start ---------- */
 (async()=>{META=await api("/api/meta");$("#backend").textContent="model: "+META.backend;
-  META.people.forEach(p=>{const o=document.createElement("option");o.value=p.person_id;o.textContent=`${p.person_id} · ${p.name} · ${p.dept} · ${p.property}`;$("#who").appendChild(o)});
+  META.people.forEach(p=>{const o=document.createElement("option");o.value=p.person_id;o.textContent=`${p.person_id} · ${p.name}${p.title?" ("+p.title+")":""} · ${p.dept} · ${p.property}`;$("#who").appendChild(o)});
   const opt=(list,blank)=>`<option value="">${blank}</option>`+list.map(x=>`<option value="${esc(x.code)}">${esc(x.name)}</option>`).join("");
   $("#nt_cat").innerHTML=opt(META.categories,"Let FRIME AI decide");$("#nt_prop").innerHTML=opt(META.properties,"My property");$("#qprop").innerHTML=opt(META.properties,"All properties");
   const pick=()=>{ME=META.people.find(p=>p.person_id===$("#who").value);SESSION=null;$("#chatlog").innerHTML="";bubble("bot",`Hi! I'm FRIME AI, Solea MIS's help desk. Tell me what's wrong, in English, Bisaya or Taglish. I'll try the known fixes first, then open a ticket if needed.`);

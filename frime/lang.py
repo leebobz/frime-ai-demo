@@ -157,9 +157,9 @@ LINES = {
         "tl": "Gumawa ako ng ticket {number} ({priority}, {category}). Si {assignee} ang aasikaso. Pwede mong i-check anumang oras sa My tickets.",
     },
     "urgent_opened": {
-        "en": "This looks urgent, so I opened ticket {number} right away ({priority}). {assignee} has it, and the MIS Head is notified.",
-        "ceb": "Morag urgent ni, so naghimo dayon ko ug ticket {number} ({priority}). Naa na kang {assignee}, ug na-notify na ang MIS Head.",
-        "tl": "Mukhang urgent ito, kaya gumawa agad ako ng ticket {number} ({priority}). Hawak na ni {assignee}, at na-notify na ang MIS Head.",
+        "en": "This looks urgent, so I opened ticket {number} right away ({priority}). {assignee} has it, and the MIS heads are notified.",
+        "ceb": "Morag urgent ni, so naghimo dayon ko ug ticket {number} ({priority}). Naa na kang {assignee}, ug na-notify na ang mga MIS head.",
+        "tl": "Mukhang urgent ito, kaya gumawa agad ako ng ticket {number} ({priority}). Hawak na ni {assignee}, at na-notify na ang mga MIS head.",
     },
     "password_warning": {
         "en": "Please don't send passwords in chat. I removed it from the log. MIS will never ask for your password. If you think someone saw it, change it or tell MIS.",
@@ -190,6 +190,21 @@ LINES = {
         "en": "I can only show tickets you filed. Ask MIS if you need another one.",
         "ceb": "Ang mga ticket lang nga imong gi-file ang akong ikapakita.",
         "tl": "Ang mga ticket mo lang ang maipapakita ko.",
+    },
+    "password_no_ai": {
+        "en": "To keep passwords and PINs safe, I don't send messages like this to the AI. Reply \"open ticket\" and an MIS tech will help you directly.",
+        "ceb": "Para luwas ang mga password ug PIN, dili nako ipasa sa AI ang ingon ani nga mensahe. I-reply ang \"open ticket\" ug tabangan ka direkta sa MIS tech.",
+        "tl": "Para ligtas ang mga password at PIN, hindi ko ipinapasa sa AI ang ganitong mensahe. I-reply ang \"open ticket\" at tutulungan ka mismo ng MIS tech.",
+    },
+    "ticket_reopen_hint": {
+        "en": "If this is the same problem again, you can reopen {number} under My tickets. Here's help for what you wrote:",
+        "ceb": "Kung mao gihapon ang problema, pwede nimo i-reopen ang {number} sa My tickets. Ania ang tabang para sa imong gisulat:",
+        "tl": "Kung pareho ulit ang problema, pwede mong i-reopen ang {number} sa My tickets. Narito ang tulong para sa isinulat mo:",
+    },
+    "ticket_open_hint": {
+        "en": "MIS is still working on {number}; you can add details there under My tickets. Here's help for what you wrote:",
+        "ceb": "Gi-atiman pa sa MIS ang {number}; pwede ka mo-add ug detalye didto sa My tickets. Ania ang tabang para sa imong gisulat:",
+        "tl": "Inaasikaso pa ng MIS ang {number}; pwede kang magdagdag ng detalye doon sa My tickets. Narito ang tulong para sa isinulat mo:",
     },
     "offer_ticket": {
         "en": "If this doesn't fix it, reply \"open ticket\" and I'll pass it to MIS.",

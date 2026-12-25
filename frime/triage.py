@@ -7,6 +7,7 @@ decision has a plain reason ("triage_reason") on the ticket.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -17,7 +18,7 @@ from .roster import Person, Roster
 # Concept words (after lang.concepts) that point to a category. First hit wins
 # by score; ties go to the order below.
 CATEGORY_WORDS: dict[str, set[str]] = {
-    "access": {"password", "forgot", "locked", "login", "log", "account", "user", "unlock"},
+    "access": {"password", "forgot", "locked", "login", "log", "account", "unlock"},
     "opera": {"opera", "folio", "reservation", "check-in", "checkin", "checkout"},
     "pos": {"pos", "receipt", "outlet", "order", "kot", "terminal"},
     "printer": {"print", "jam", "toner", "paper", "scanner", "scan", "photocopy", "xerox"},
@@ -34,16 +35,47 @@ SPECIALIST_FIRST = {"opera", "pos"}
 
 SCOPE_WORDS = {"tanan", "all", "lahat", "everyone", "whole", "entire", "buong", "everybody",
                "tibuok"}
-DOWN_WORDS = {"no", "notworking", "dead", "down", "frozen", "not", "offline", "broken", "black"}
+DOWN_WORDS = {"no", "notworking", "dead", "down", "frozen", "not", "offline", "broken", "black",
+              "blank", "guba", "sira", "patay", "error"}
 URGENT_WORDS = {"urgent", "asap", "emergency", "dali", "dayon", "karon", "now", "agad",
                 "guest", "checkin", "check-in", "waiting", "naghulat", "vip", "queue"}
 REQUEST_WORDS = {"request", "install", "new", "how", "unsaon", "paano", "setup", "add",
-                 "create", "palihug"}
+                 "create", "palihug", "change"}
 GUEST_FACING = {"Front Office", "F&B", "Reservations", "Concierge"}
 
 # minutes to first attend, minutes to resolve
 SLA = {"P1": (15, 240), "P2": (30, 480), "P3": (240, 1440), "P4": (480, 4320)}
 PRIORITY_NAMES = {"P1": "P1 Critical", "P2": "P2 High", "P3": "P3 Normal", "P4": "P4 Low"}
+
+
+# "all my emails", "tanan nakong files", "lahat ng files ko": one person's things,
+# not many people. A scope word only counts when it is not about the writer's own stuff.
+_MINE = {"my", "akong", "nakong", "nako", "aking", "ko", "kong", "akin", "mine", "i", "i'm",
+         "im", "ako"}
+
+
+_PEOPLE = {"users", "user", "staff", "people", "tawo", "employees", "empleyado", "guests",
+           "department", "dept", "office", "rooms", "floor", "computers", "pcs", "terminals",
+           "outlets", "property", "hotel", "resort", "team"}
+
+
+def _many_users(text: str) -> bool:
+    toks = raw_tokens(text)
+    for i, w in enumerate(toks):
+        if w not in SCOPE_WORDS:
+            continue
+        # "all users", "tanan sa accounting": many. "all my emails", "lahat ng files
+        # ko", "tanan nakong files": one person's own things.
+        mine = False
+        for x in toks[i + 1:i + 5]:
+            if x in _PEOPLE:
+                break
+            if x in _MINE:
+                mine = True
+                break
+        if not mine:
+            return True
+    return False
 
 
 @dataclass
@@ -59,6 +91,13 @@ class Triage:
         return "; ".join(self.reasons)
 
 
+# POS menu and item updates go to Trisha; POS faults stay with Manuel.
+MENU_WORDS = {"menu", "item", "items", "price", "prices", "presyo", "sku", "product",
+              "products", "modifier", "modifiers", "combo", "promo"}
+CCTV_DEVICES = {"cctv", "dvr", "nvr"}
+POS_WORDS = {"pos", "simphony", "micros", "cashier", "register", "terminal", "outlet"}
+
+
 def classify_category(text: str) -> tuple[str, int]:
     words = set(concepts(text)) | set(raw_tokens(text))
     best, best_score = "other", 0
@@ -66,16 +105,25 @@ def classify_category(text: str) -> tuple[str, int]:
         score = len(words & keys)
         if score > best_score:
             best, best_score = cat, score
+    if "menu" in words or ((best == "pos" or words & POS_WORDS) and words & (MENU_WORDS - {"menu"})):
+        return "pos_menu", best_score + 1
+    # "CCTV sa lobby walay display": the screen belongs to the CCTV, not a PC (FR-25).
+    if words & CCTV_DEVICES and best in ("pc", "other", "cctv"):
+        return "cctv", max(best_score, 1)
     return best, best_score
 
 
 def detect_property(conn: sqlite3.Connection, text: str) -> str | None:
-    t = " " + fold(text) + " "
+    """The site named in the text. The longest matching name wins, so "Nanda Cafe
+    Mactan" is the cafe, not Solea Mactan, and "Kuma Cafe Anda" is not Reef Anda."""
+    t = " " + re.sub(r"[^\w\s-]", " ", fold(text)) + " "
+    t = re.sub(r"\s+", " ", t)
+    best, best_len = None, 0
     for r in conn.execute("SELECT code, aliases FROM properties"):
         for alias in json.loads(r["aliases"]):
-            if f" {alias} " in t or f" {alias}," in t or f" {alias}." in t:
-                return r["code"]
-    return None
+            if f" {alias} " in t and len(alias) > best_len:
+                best, best_len = r["code"], len(alias)
+    return best
 
 
 def triage(conn: sqlite3.Connection, requester: Person, text: str,
@@ -103,7 +151,7 @@ def triage(conn: sqlite3.Connection, requester: Person, text: str,
     # Priority: start at P3, move with scope, urgency and request words.
     priority = 3
     is_down = bool(words & DOWN_WORDS)
-    if words & SCOPE_WORDS and is_down:
+    if _many_users(text) and is_down:
         priority = 1
         reasons.append("many users affected and service down")
     elif category in ("opera", "pos") and (is_down or "slow" in words):
@@ -118,7 +166,9 @@ def triage(conn: sqlite3.Connection, requester: Person, text: str,
     if password_reset and priority > 2:
         priority = 2
         reasons.append("user locked out")
-    if priority == 3 and (words & REQUEST_WORDS or category == "software"):
+    # A request word doesn't make broken equipment low priority: "change ang UPS
+    # battery kay dead na" is a fault (FR-26).
+    if priority == 3 and not is_down and (words & REQUEST_WORDS or category == "software"):
         priority = 4
         reasons.append("request, not a fault")
     return Triage(category, f"P{priority}", prop, reasons, identity_required=password_reset)
@@ -132,10 +182,11 @@ def due_times(created: datetime, priority: str) -> tuple[datetime, datetime]:
 def route(conn: sqlite3.Connection, roster: Roster, category: str, property_code: str,
           priority: str) -> tuple[str | None, str]:
     """Pick the MIS tech for a ticket. Returns (person_id or None, reason)."""
-    techs = [p for p in roster.all() if p.role == "tech"
-             and property_code in p.covers and category in p.categories]
+    techs = [p for p in roster.all() if p.role == "tech" and p.takes(category, property_code)]
     if not techs:
-        return None, "no tech covers this property and category; MIS Head assigns"
+        head = roster.area_head(property_code)
+        who = head.name if head else "the MIS Head"
+        return None, f"no tech covers this property and category; {who} (area head) assigns"
     specialist_first = category in SPECIALIST_FIRST or (category == "network" and priority == "P1")
 
     def load(p: Person) -> int:

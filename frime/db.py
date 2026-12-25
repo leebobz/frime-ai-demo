@@ -12,14 +12,16 @@ from pathlib import Path
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS properties (
-  code TEXT PRIMARY KEY, name TEXT NOT NULL, aliases TEXT NOT NULL DEFAULT '[]');
+  code TEXT PRIMARY KEY, name TEXT NOT NULL, aliases TEXT NOT NULL DEFAULT '[]',
+  area_head TEXT);
 CREATE TABLE IF NOT EXISTS categories (code TEXT PRIMARY KEY, name TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS people (
   person_id TEXT PRIMARY KEY, name TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('staff','tech','admin')),
   property TEXT NOT NULL, dept TEXT NOT NULL, tier TEXT,
   covers TEXT NOT NULL DEFAULT '[]', categories TEXT NOT NULL DEFAULT '[]',
-  active INTEGER NOT NULL DEFAULT 1);
+  active INTEGER NOT NULL DEFAULT 1, title TEXT NOT NULL DEFAULT '',
+  approver INTEGER NOT NULL DEFAULT 0, all_sites TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS kb_articles (
   id INTEGER PRIMARY KEY AUTOINCREMENT, kb_no TEXT UNIQUE,
   title TEXT NOT NULL, category TEXT NOT NULL, keywords TEXT NOT NULL DEFAULT '',
@@ -27,7 +29,8 @@ CREATE TABLE IF NOT EXISTS kb_articles (
   status TEXT NOT NULL CHECK (status IN ('pending','approved','rejected','retired')),
   source TEXT NOT NULL DEFAULT 'seed', source_ticket TEXT,
   created_by TEXT, created_at TEXT NOT NULL, reviewed_by TEXT, reviewed_at TEXT,
-  review_note TEXT, views INTEGER NOT NULL DEFAULT 0,
+  review_note TEXT, edited_by TEXT NOT NULL DEFAULT '', edited_at TEXT,
+  views INTEGER NOT NULL DEFAULT 0,
   helpful INTEGER NOT NULL DEFAULT 0, not_helpful INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS tickets (
   id INTEGER PRIMARY KEY AUTOINCREMENT, number TEXT UNIQUE NOT NULL,
@@ -39,7 +42,7 @@ CREATE TABLE IF NOT EXISTS tickets (
   identity_required INTEGER NOT NULL DEFAULT 0, identity_verified_by TEXT,
   identity_method TEXT, created_at TEXT NOT NULL, attend_due TEXT NOT NULL,
   resolve_due TEXT NOT NULL, first_attended_at TEXT, resolved_at TEXT, closed_at TEXT,
-  resolution TEXT, kb_ref TEXT);
+  resolution TEXT, kb_ref TEXT, reopened_at TEXT);
 CREATE TABLE IF NOT EXISTS ticket_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL REFERENCES tickets(id),
   ts TEXT NOT NULL, actor_id TEXT NOT NULL, kind TEXT NOT NULL,
@@ -52,6 +55,9 @@ CREATE TABLE IF NOT EXISTS kb_gaps (
   id INTEGER PRIMARY KEY AUTOINCREMENT, question TEXT NOT NULL, category TEXT,
   times_asked INTEGER NOT NULL DEFAULT 1, first_asked TEXT NOT NULL, last_asked TEXT NOT NULL,
   last_answer TEXT, status TEXT NOT NULL DEFAULT 'open', article_no TEXT);
+CREATE TABLE IF NOT EXISTS kb_votes (
+  kb_no TEXT NOT NULL, person_id TEXT NOT NULL, helpful INTEGER NOT NULL, ts TEXT NOT NULL,
+  PRIMARY KEY (kb_no, person_id));
 CREATE TABLE IF NOT EXISTS audit (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, actor_id TEXT, role TEXT,
   event TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}');
@@ -67,7 +73,29 @@ def connect(path: Path | str) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Add columns that older prototype databases don't have yet."""
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(kb_articles)")}
+    if "edited_by" not in cols:
+        conn.execute("ALTER TABLE kb_articles ADD COLUMN edited_by TEXT NOT NULL DEFAULT ''")
+    if "edited_at" not in cols:
+        conn.execute("ALTER TABLE kb_articles ADD COLUMN edited_at TEXT")
+    pcols = {r["name"] for r in conn.execute("PRAGMA table_info(people)")}
+    for col, ddl in (("title", "TEXT NOT NULL DEFAULT ''"),
+                     ("approver", "INTEGER NOT NULL DEFAULT 0"),
+                     ("all_sites", "TEXT NOT NULL DEFAULT '[]'")):
+        if col not in pcols:
+            conn.execute(f"ALTER TABLE people ADD COLUMN {col} {ddl}")
+    if "area_head" not in {r["name"] for r in conn.execute("PRAGMA table_info(properties)")}:
+        conn.execute("ALTER TABLE properties ADD COLUMN area_head TEXT")
+    tcols = {r["name"] for r in conn.execute("PRAGMA table_info(tickets)")}
+    if "reopened_at" not in tcols:
+        conn.execute("ALTER TABLE tickets ADD COLUMN reopened_at TEXT")
+    conn.commit()
 
 
 def is_seeded(conn: sqlite3.Connection) -> bool:
@@ -77,14 +105,15 @@ def is_seeded(conn: sqlite3.Connection) -> bool:
 def load_reference(conn: sqlite3.Connection, seed: dict) -> None:
     """Properties, categories and people. Tickets and KB go through the services."""
     for p in seed["properties"]:
-        conn.execute("INSERT INTO properties VALUES (?,?,?)",
-                     (p["code"], p["name"], json.dumps(p.get("aliases", []))))
+        conn.execute("INSERT INTO properties (code,name,aliases,area_head) VALUES (?,?,?,?)",
+                     (p["code"], p["name"], json.dumps(p.get("aliases", [])), p.get("area_head")))
     for c in seed["categories"]:
         conn.execute("INSERT INTO categories VALUES (?,?)", (c["code"], c["name"]))
     for p in seed["people"]:
         conn.execute(
-            "INSERT INTO people (person_id,name,role,property,dept,tier,covers,categories)"
-            " VALUES (?,?,?,?,?,?,?,?)",
+            "INSERT INTO people (person_id,name,role,property,dept,tier,covers,categories,title,"
+            "approver,all_sites) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (p["person_id"], p["name"], p["role"], p["property"], p["dept"], p.get("tier"),
-             json.dumps(p.get("covers", [])), json.dumps(p.get("categories", []))))
+             json.dumps(p.get("covers", [])), json.dumps(p.get("categories", [])),
+             p.get("title", ""), int(bool(p.get("approver"))), json.dumps(p.get("all_sites", []))))
     conn.commit()

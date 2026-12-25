@@ -23,7 +23,7 @@ class AuditLog:
         self.conn.commit()
 
     def recent(self, limit: int = 50) -> list[dict]:
-        rows = self.conn.execute("SELECT * FROM audit ORDER BY id DESC LIMIT ?", (limit,))
+        rows = self.conn.execute("SELECT * FROM audit ORDER BY ts DESC, id DESC LIMIT ?", (limit,))
         out = []
         for r in rows:
             d = dict(r)

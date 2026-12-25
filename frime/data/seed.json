@@ -1,14 +1,19 @@
 {
-  "_note": "Sample data only. People are invented roles with generic names; no real staff, passwords, phone numbers or guest data.",
+  "_note": "Sample staff, tickets and articles are invented. The MIS team are the real first FRIME users (first names only, Dec 25, 2026); no passwords, emails or phone numbers.",
   "properties": [
-    {"code": "SMR", "name": "Solea Mactan Resort", "aliases": ["mactan", "smr"]},
-    {"code": "SSR", "name": "Solea Seaview Resort", "aliases": ["seaview", "ssr"]},
-    {"code": "SPR", "name": "Solea Palm Resort", "aliases": ["palm", "spr"]},
-    {"code": "SCR", "name": "Solea Coast Resort Panglao", "aliases": ["coast", "scr"]},
-    {"code": "SRR", "name": "Solea Reef Resort Anda", "aliases": ["reef", "anda", "srr"]},
-    {"code": "SAR", "name": "Solea Azure Resort Panglao", "aliases": ["azure", "libaong", "sar"]},
-    {"code": "CORP", "name": "BW Group Corporate Office", "aliases": ["corporate", "corp office", "head office"]},
-    {"code": "BWF", "name": "BW Farms Argao", "aliases": ["bw farms", "farms", "argao"]}
+    {"code": "SMR", "name": "Solea Mactan Resort", "aliases": ["mactan", "smr"], "area_head": "MT04"},
+    {"code": "SSR", "name": "Solea Seaview Resort", "aliases": ["seaview", "ssr"], "area_head": "MT04"},
+    {"code": "SPR", "name": "Solea Palm Resort", "aliases": ["palm", "spr"], "area_head": "MT04"},
+    {"code": "SCR", "name": "Solea Coast Resort Panglao", "aliases": ["coast", "scr"], "area_head": "MT03"},
+    {"code": "SRR", "name": "Solea Reef Resort Anda", "aliases": ["reef", "anda", "srr"], "area_head": "MT03"},
+    {"code": "SAR", "name": "Solea Azure Resort Panglao", "aliases": ["azure", "libaong", "sar"], "area_head": "MT03"},
+    {"code": "BBC", "name": "Bluebird Cafe", "aliases": ["bluebird", "bluebird cafe", "bbc"], "area_head": "MA01"},
+    {"code": "NCC", "name": "Nanda Cafe Consolacion", "aliases": ["nanda consolacion", "nanda cafe consolacion", "consolacion", "ncc"], "area_head": "MA01"},
+    {"code": "NCM", "name": "Nanda Cafe Mactan", "aliases": ["nanda mactan", "nanda cafe mactan", "ncm"], "area_head": "MA01"},
+    {"code": "KCA", "name": "Kuma Cafe Anda", "aliases": ["kuma", "kuma cafe", "kuma anda", "kuma cafe anda", "kca"], "area_head": "MA01"},
+    {"code": "GCFC", "name": "GCFC (Gothong Cargo Forwarders Corporation)", "aliases": ["gcfc", "gothong", "gothong cargo", "gothong cargo forwarders"], "area_head": "MA01"},
+    {"code": "BWF", "name": "BW Farm Argao", "aliases": ["bw farm", "bw farms", "farms", "argao", "bwf"], "area_head": "MA01"},
+    {"code": "SVAN", "name": "SVAN", "aliases": ["svan"], "area_head": "MA01"}
   ],
   "categories": [
     {"code": "network", "name": "Network / Wi-Fi / Internet"},
@@ -21,26 +26,22 @@
     {"code": "access", "name": "Account & Password"},
     {"code": "software", "name": "Software / Install request"},
     {"code": "cctv", "name": "CCTV"},
-    {"code": "other", "name": "Other"}
+    {"code": "other", "name": "Other"},
+    {"code": "pos_menu", "name": "POS menu and item update"}
   ],
   "people": [
     {"person_id": "ST01", "name": "Front Office Staff (sample)", "role": "staff", "property": "SMR", "dept": "Front Office"},
     {"person_id": "ST02", "name": "Accounting Clerk (sample)", "role": "staff", "property": "SMR", "dept": "Accounting"},
     {"person_id": "ST03", "name": "Purchasing Officer (sample)", "role": "staff", "property": "SCR", "dept": "Purchasing"},
-    {"person_id": "ST04", "name": "HR Assistant (sample)", "role": "staff", "property": "CORP", "dept": "HRD"},
+    {"person_id": "ST04", "name": "HR Assistant (sample)", "role": "staff", "property": "BWF", "dept": "HRD"},
     {"person_id": "ST05", "name": "Restaurant Cashier (sample)", "role": "staff", "property": "SAR", "dept": "F&B"},
-    {"person_id": "MT01", "name": "MIS Tech 1", "role": "tech", "property": "SMR", "dept": "MIS", "tier": "field",
-     "covers": ["SMR", "SSR", "SPR"], "categories": ["network", "printer", "pc", "opera", "pos", "email", "phone", "access", "software", "other"]},
-    {"person_id": "MT02", "name": "MIS Tech 2", "role": "tech", "property": "SCR", "dept": "MIS", "tier": "field",
-     "covers": ["SCR", "SRR", "SAR"], "categories": ["network", "printer", "pc", "opera", "pos", "email", "phone", "access", "software", "other"]},
-    {"person_id": "MT03", "name": "MIS Network Supervisor", "role": "tech", "property": "SMR", "dept": "MIS", "tier": "specialist",
-     "covers": ["SMR", "SSR", "SPR", "SCR", "SRR", "SAR", "CORP", "BWF"], "categories": ["network", "phone", "cctv"]},
-    {"person_id": "MT04", "name": "MIS Systems Admin", "role": "tech", "property": "SMR", "dept": "MIS", "tier": "specialist",
-     "covers": ["SMR", "SSR", "SPR", "SCR", "SRR", "SAR", "CORP", "BWF"], "categories": ["opera", "pos", "email", "access"]},
-    {"person_id": "MT05", "name": "MIS Corporate IT", "role": "tech", "property": "CORP", "dept": "MIS", "tier": "field",
-     "covers": ["CORP", "BWF"], "categories": ["network", "printer", "pc", "email", "phone", "access", "software", "cctv", "other"]},
-    {"person_id": "MA01", "name": "MIS Head (sample)", "role": "admin", "property": "CORP", "dept": "MIS", "tier": "admin",
-     "covers": ["SMR", "SSR", "SPR", "SCR", "SRR", "SAR", "CORP", "BWF"], "categories": []}
+    {"person_id": "ST06", "name": "Cafe Cashier (sample)", "role": "staff", "property": "NCM", "dept": "F&B"},
+    {"person_id": "MA01", "name": "Dy", "title": "Director of MIS", "role": "admin", "property": "SMR", "dept": "MIS", "tier": "admin", "covers": ["SMR", "SSR", "SPR", "SCR", "SRR", "SAR", "BBC", "NCC", "NCM", "KCA", "GCFC", "BWF", "SVAN"], "categories": [], "approver": true},
+    {"person_id": "MT04", "name": "Manuel", "title": "Systems Administrator / Junior Manager", "role": "tech", "property": "SMR", "dept": "MIS", "tier": "specialist", "covers": ["SMR", "SSR", "SPR", "SCR", "SRR", "SAR", "BBC", "NCC", "NCM", "KCA", "GCFC", "BWF", "SVAN"], "categories": ["opera", "pos", "email", "access"], "approver": true},
+    {"person_id": "MT03", "name": "Giovanni", "title": "Network and Communications Administrator / Senior Supervisor", "role": "tech", "property": "SCR", "dept": "MIS", "tier": "specialist", "covers": ["SMR", "SSR", "SPR", "SCR", "SRR", "SAR", "BBC", "NCC", "NCM", "KCA", "GCFC", "BWF", "SVAN"], "categories": ["network", "phone", "cctv"], "approver": true},
+    {"person_id": "MT01", "name": "Frime", "title": "Junior IT Associate", "role": "tech", "property": "SMR", "dept": "MIS", "tier": "field", "covers": ["SMR", "SSR", "SPR"], "categories": ["network", "printer", "pc", "opera", "pos", "email", "phone", "access", "software", "other"], "approver": false},
+    {"person_id": "MT02", "name": "John Art", "title": "Junior IT Associate", "role": "tech", "property": "SAR", "dept": "MIS", "tier": "field", "covers": ["SCR", "SRR", "SAR"], "categories": ["network", "printer", "pc", "opera", "pos", "email", "phone", "access", "software", "other"], "approver": false},
+    {"person_id": "MT05", "name": "Trisha", "title": "Coordinator / Corporate IT", "role": "tech", "property": "BWF", "dept": "MIS", "tier": "field", "covers": ["BBC", "NCC", "NCM", "KCA", "GCFC", "BWF", "SVAN"], "categories": ["network", "printer", "pc", "email", "phone", "access", "software", "cctv", "other", "pos_menu"], "all_sites": ["pos_menu"], "approver": false}
   ],
   "kb_articles": [
     {"title": "Printer paper jam", "category": "printer",

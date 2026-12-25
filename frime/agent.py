@@ -21,7 +21,8 @@ from datetime import datetime
 from typing import Callable
 
 from .audit import AuditLog
-from .guardrails import is_password_reset, redact_secrets
+from .guardrails import (is_password_reset, mask_codes, mentions_secret,
+                         password_help_question, redact_secrets)
 from .kb import KnowledgeBase
 from .lang import concepts, detect, fold, line, raw_tokens
 from .model import FallbackRequest, ModelAdapter, ModelError
@@ -38,9 +39,47 @@ OPEN_TICKET = ("open ticket", "open a ticket", "create ticket", "file ticket", "
                "himo ticket", "himoi ko", "himoi ug ticket", "gawa ticket", "gawan ng ticket",
                "not fixed", "wala gihapon", "dili gihapon", "ayaw gihapon", "hindi pa rin",
                "still not", "still the same", "mao gihapon", "same gihapon")
+# "not fixed", "dili naayo", "wala pa naayo", "hindi pa ayos": a negation up to two
+# words before a "fixed" word means NOT fixed.
+NEGATIONS = ("not", "dili", "di", "wala", "hindi", "never", "no", "isn't", "isnt", "aint",
+             "ain't", "wasn't", "wasnt", "haven't", "hasn't")
+FIXED_WORDS = ("fixed", "naayo", "naayos", "solved", "resolved", "okay", "ok", "ayos", "maayo",
+               "gumana")
+# Weaker words: "not working" can just as well describe a new problem, so these only
+# cancel a "fixed" reply ("dili pa working na"), they don't open a ticket by themselves.
+WORK_WORDS = ("working", "works", "work", "nag-work", "ni-work")
+
+
+# "wala na problema okay na", "no problem fixed na", "dili na kinahanglan naayo na":
+# the negation belongs to the problem ("no more problem"), so the reply is happy.
+NEGATED_PROBLEM = {"na", "problem", "problema", "problems", "issue", "issues", "kinahanglan",
+                   "need", "needed", "kailangan", "concern", "worries", "worry", "prob"}
+
+
+def _negated(words) -> re.Pattern:
+    return re.compile(
+        r"\b(?:" + "|".join(re.escape(n) for n in NEGATIONS) + r")\b"
+        r"(?P<mid>(?:\s+[\w'-]+){0,2}?)\s+(?:" + "|".join(re.escape(w) for w in words) + r")\b")
+
+
+def _negates_fix(pattern: re.Pattern, folded: str) -> bool:
+    for m in pattern.finditer(folded):
+        mid = m.group("mid").split()
+        if mid and (mid[0] == "na" or any(w in NEGATED_PROBLEM for w in mid)):
+            continue
+        return True
+    return False
+
+
+_NOT_FIXED_RE = _negated(FIXED_WORDS)
+_NOT_WORKING_RE = _negated(FIXED_WORDS + WORK_WORDS)
 GREETINGS = {"hi", "hello", "hey", "maayong", "buntag", "hapon", "gabii", "good", "morning",
              "afternoon", "evening", "frime", "ai", "kumusta", "musta", "po", "magandang",
              "umaga", "tanghali"}
+# Words that only ask about a ticket, not about a new problem.
+STATUS_WORDS = {"status", "ticket", "update", "updates", "kumusta", "musta", "balita", "unsa",
+                "naunsa", "ano", "what", "news", "latest", "check", "asa", "na", "ba", "issue",
+                "issues", "problem", "problema", "concern", "about", "regarding", "re", "my"}
 # Left over after a password is redacted; on their own they are not an issue.
 SECRET_WORDS = {"password", "redacted", "pin", "pwd", "passwd", "passcode", "otp"}
 
@@ -54,6 +93,12 @@ class Session:
     kb_tried: list[str] = field(default_factory=list)
     last_kb: str | None = None
     history: list[dict] = field(default_factory=list)
+
+
+def _not_fixed(text: str) -> bool:
+    """A reply that says the fix did NOT work."""
+    t = fold(text)
+    return _negates_fix(_NOT_FIXED_RE, t) or (_has(text, FIXED) and _negates_fix(_NOT_WORKING_RE, t))
 
 
 def _has(text: str, phrases) -> bool:
@@ -140,8 +185,13 @@ class Frime:
         if m:
             try:
                 t = self.tickets.view(m.group(0), person)
-            except (Denied, NotFound):
+            except (Denied, NotFound) as exc:
+                self.audit.log("access.denied", person.person_id, person.role,
+                               action="chat.ticket_status", number=m.group(0).upper(),
+                               reason=str(exc))
                 return self._reply(s, person, warn + line("not_yours", s.lang), "system")
+            self.audit.log("ticket.viewed", person.person_id, person.role, number=t["number"],
+                           via="chat")
             last = t["events"][-1] if t["events"] else None
             msg = (f"{t['number']}: {t['status'].replace('_', ' ')}, {t['priority_name']}, "
                    f"with {t['assignee_name']}. Opened {t['created_at'][:16].replace('T', ' ')}.")
@@ -149,7 +199,16 @@ class Frime:
                 msg += f" First attended {t['first_attended_at'][11:16]}."
             if last:
                 msg += f"\nLatest: {last['actor']}: {last['body'][:160]}"
-            return self._reply(s, person, warn + msg, "tickets", ticket=t)
+            rest = (text[:m.start()] + " " + text[m.end():]).strip()
+            problem = [w for w in concepts(rest) if w not in GREETINGS and w not in STATUS_WORDS
+                       and w not in SECRET_WORDS]
+            if len(problem) < 2:
+                return self._reply(s, person, warn + msg, "tickets", ticket=t)
+            # "MIS-2026-0001 nag paper jam na usab ang printer": show the status, then
+            # help with the problem they wrote instead of dropping it.
+            key = "ticket_reopen_hint" if t["status"] in ("resolved", "closed") else "ticket_open_hint"
+            warn = warn + msg + "\n\n" + line(key, s.lang, number=t["number"]) + "\n\n"
+            text = rest
 
         # 2. my tickets
         if _has(text, MY_TICKETS):
@@ -160,24 +219,26 @@ class Frime:
                     f"{t['subject'][:50]}" for t in mine]
             return self._reply(s, person, "Your latest tickets:\n" + "\n".join(rows), "tickets")
 
-        # 3. fixed
-        if _has(text, FIXED) and (s.last_kb or s.issue):
+        not_fixed = _not_fixed(text)
+
+        # 3. fixed (but "not fixed", "dili naayo", "wala pa naayo" are not)
+        if _has(text, FIXED) and not not_fixed and (s.last_kb or s.issue):
             if s.last_kb:
-                self.kb.feedback(s.last_kb, True)
+                self.kb.feedback(s.last_kb, True, person.person_id)
             kb_no = s.last_kb
             s.issue, s.kb_tried, s.last_kb = [], [], None
             self.audit.log("kb.helpful", person.person_id, person.role, kb_no=kb_no)
             return self._reply(s, person, line("fixed_thanks", s.lang), "system", kb_no=kb_no)
 
-        # 4. open ticket
-        if _has(text, OPEN_TICKET):
+        # 4. open ticket (also "not fixed" and the like)
+        if _has(text, OPEN_TICKET) or (not_fixed and (s.last_kb or s.issue)):
             extra = [w for w in concepts(text) if w not in {"open", "ticket", "create", "file"}]
             if len(extra) >= 3:
                 s.issue.append(text)
             if not s.issue:
                 return self._reply(s, person, warn + line("need_issue", s.lang), "system")
             if s.last_kb:
-                self.kb.feedback(s.last_kb, False)
+                self.kb.feedback(s.last_kb, False, person.person_id)
             t = self._open_ticket(s, person, password_reset=is_password_reset(" ".join(s.issue)))
             return self._reply(s, person, warn + self._ticket_text(s, t), "ticket", ticket=t)
 
@@ -222,9 +283,29 @@ class Frime:
                                kb_no=art["kb_no"], strength=best["strength"], hits=hits,
                                category=tri.category, priority=tri.priority)
 
+        # Backstop: a message that names a password, PIN, code, key or login, or that
+        # the filter had to change, never reaches the model, in case the filter missed part of
+        # it (FR-22). Offer a ticket instead.
+        # Everything else goes to the model with code-like words that could be secrets
+        # (long numbers, letter-and-digit words) replaced by [CODE-1], [CODE-2]...;
+        # device names, error codes and model numbers stay so the answer can use them
+        # (FR-28, FR-36).
+        # A question about passwords with nothing that could be one in it ("Outlook
+        # keeps asking for my password") still gets help (FR-47).
+        if redacted or (mentions_secret(text) and not password_help_question(text)):
+            s.last_kb = None
+            self.audit.log("model.skipped", person.person_id, person.role,
+                           reason="secret_mentioned")
+            # Still a question the KB can't answer, so MIS sees it as a gap.
+            gap_id = self.kb.log_gap(text, tri.category, None)
+            return self._reply(s, person, warn + line("password_no_ai", s.lang), "system",
+                               hits=hits, gap_id=gap_id, category=tri.category,
+                               priority=tri.priority)
+
         # KB miss: model fallback, clearly marked, and logged as a gap for MIS.
-        req = FallbackRequest(question=text, lang=s.lang, category=tri.category,
-                              near_misses=hits[:3], history=s.history[:-1])
+        req = FallbackRequest(question=mask_codes(text), lang=s.lang, category=tri.category,
+                              near_misses=hits[:3],
+                              history=[h | {"text": mask_codes(h["text"])} for h in s.history[:-1]])
         try:
             answer = self.model.answer(req)
             source = "model"

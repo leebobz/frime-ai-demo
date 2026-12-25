@@ -57,6 +57,19 @@ class TicketService:
             (ticket_id, self._now(), actor, kind, int(internal), body,
              json.dumps(meta, ensure_ascii=False)))
 
+    def _check_codes(self, category: str | None = None, property_code: str | None = None) -> None:
+        """Category and property must be real codes (FR-09); bad input is a 400."""
+        if category and not self.conn.execute(
+                "SELECT 1 FROM categories WHERE code=?", (category,)).fetchone():
+            raise ValueError(f"unknown category {category!r}")
+        if property_code and not self.conn.execute(
+                "SELECT 1 FROM properties WHERE code=?", (property_code,)).fetchone():
+            raise ValueError(f"unknown property {property_code!r}")
+
+    def _clock_start(self, t: sqlite3.Row) -> datetime:
+        """SLA clocks run from the latest reopen, else from when it was filed."""
+        return datetime.fromisoformat(t["reopened_at"] or t["created_at"])
+
     def _can_view(self, t: sqlite3.Row, viewer: Person) -> bool:
         return viewer.is_mis or t["requester_id"] == viewer.person_id
 
@@ -75,14 +88,18 @@ class TicketService:
                location: str = "", asset_tag: str = "", category: str | None = None,
                property_code: str | None = None, channel: str = "portal",
                password_reset: bool | None = None, self_help: list[str] | None = None) -> dict:
+        self._check_codes(category, property_code)
+        # Triage reads the words as typed, in memory only, so a hidden password can't
+        # hide the site or the kind of problem (FR-24). Only redacted text is stored.
+        raw_text = f"{subject.strip()}\n{description.strip()}"
         subject, s1 = redact_secrets(subject.strip())
         description, s2 = redact_secrets(description.strip())
         if not subject and not description:
             raise Denied("Please describe the problem.")
         subject = subject or description[:80]
         text = f"{subject}\n{description}"
-        reset = is_password_reset(text) if password_reset is None else password_reset
-        tri = triage(self.conn, requester, text, category, property_code, reset)
+        reset = is_password_reset(raw_text) if password_reset is None else password_reset
+        tri = triage(self.conn, requester, raw_text, category, property_code, reset)
         assignee, route_reason = route(self.conn, self.roster, tri.category, tri.property,
                                        tri.priority)
         created = self.clock()
@@ -110,10 +127,17 @@ class TicketService:
             self._event(tid, "FRIME", "note",
                         "Identity check required before any reset. FRIME AI does not reset passwords.")
         if tri.priority == "P1" or assignee is None:
-            heads = [p.person_id for p in self.roster.admins()]
+            # Escalate to the site's area head (Bohol: Giovanni, Mactan and Cebu:
+            # Manuel, the other BW Group sites: Dy). A P1 also alerts the MIS Head.
+            head = self.roster.area_head(tri.property)
+            notify = [head.person_id] if head else []
+            if tri.priority == "P1":
+                notify += [p.person_id for p in self.roster.admins()]
+            notify = list(dict.fromkeys(notify))
+            names = ", ".join(self._name(n) for n in notify) or "MIS"
             self._event(tid, "FRIME", "escalated",
-                        "MIS Head notified" + (" (P1)" if tri.priority == "P1" else " (no tech matched)"),
-                        internal=True, notify=heads)
+                        f"{names} notified" + (" (P1)" if tri.priority == "P1" else " (no tech matched)"),
+                        internal=True, notify=notify)
         self.conn.commit()
         self.audit.log("ticket.created", requester.person_id, requester.role, number=number,
                        priority=tri.priority, category=tri.category, property=tri.property,
@@ -149,10 +173,16 @@ class TicketService:
             if self.clock() - resolved > timedelta(days=STAFF_REOPEN_DAYS):
                 raise Denied(f"Tickets can be reopened within {STAFF_REOPEN_DAYS} days. Please open a new one.")
         reason, _ = redact_secrets(reason)
+        # The reopened work gets fresh SLA clocks (FR-13). The first round's attend
+        # and resolve times stay in the ticket's history.
+        now = self.clock()
+        attend_due, resolve_due = due_times(now, t["priority"])
         self.conn.execute(
-            "UPDATE tickets SET status='open', resolved_at=NULL, closed_at=NULL WHERE id=?",
-            (t["id"],))
-        self._event(t["id"], person.person_id, "reopened", reason)
+            "UPDATE tickets SET status='open', resolved_at=NULL, closed_at=NULL,"
+            " first_attended_at=NULL, reopened_at=?, attend_due=?, resolve_due=? WHERE id=?",
+            (now.isoformat(), attend_due.isoformat(), resolve_due.isoformat(), t["id"]))
+        self._event(t["id"], person.person_id, "reopened", reason,
+                    attend_due=attend_due.isoformat(), resolve_due=resolve_due.isoformat())
         self.conn.commit()
         self.audit.log("ticket.reopened", person.person_id, person.role, number=t["number"])
         return self.view(t["number"], person)
@@ -199,7 +229,7 @@ class TicketService:
                                 and now > datetime.fromisoformat(t["resolve_due"]))
         if t["first_attended_at"]:
             d["minutes_to_attend"] = round((datetime.fromisoformat(t["first_attended_at"])
-                                            - datetime.fromisoformat(t["created_at"])).total_seconds() / 60)
+                                            - self._clock_start(t)).total_seconds() / 60)
         else:
             d["minutes_to_attend"] = None
         return d
@@ -258,6 +288,11 @@ class TicketService:
         if status not in ("waiting", "in_progress"):
             raise Denied("Use resolve to close a ticket.")
         t = self._row(number)
+        if t["status"] not in OPEN_STATES:
+            # FR-07: a resolved or closed ticket only comes back through reopen,
+            # which clears the resolved time and logs why.
+            raise Denied(f"{t['number']} is {t['status']}. Reopen it first.")
+        note, _ = redact_secrets(note.strip())
         self.conn.execute("UPDATE tickets SET status=? WHERE id=?", (status, t["id"]))
         self._event(t["id"], tech.person_id, "status", note or f"Status: {status}.", status=status)
         self.conn.commit()
@@ -268,11 +303,13 @@ class TicketService:
                  priority: str | None = None, note: str = "") -> dict:
         self.roster.require_mis(tech)
         t = self._row(number)
+        self._check_codes(category)
         cat = category or t["category"]
         pri = priority or t["priority"]
         if pri not in SLA:
             raise Denied("Priority must be P1 to P4.")
-        attend_due, resolve_due = due_times(datetime.fromisoformat(t["created_at"]), pri)
+        note, _ = redact_secrets(note.strip())
+        attend_due, resolve_due = due_times(self._clock_start(t), pri)
         self.conn.execute(
             "UPDATE tickets SET category=?, priority=?, attend_due=?, resolve_due=? WHERE id=?",
             (cat, pri, attend_due.isoformat(), resolve_due.isoformat(), t["id"]))

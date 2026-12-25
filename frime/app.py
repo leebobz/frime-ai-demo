@@ -10,6 +10,7 @@ from typing import Callable
 from . import db
 from .agent import Frime
 from .audit import AuditLog
+from .guardrails import protect_words
 from .config import SEED_FILE, Settings, load_settings, now
 from .kb import KnowledgeBase
 from .model import ModelAdapter, get_adapter
@@ -44,6 +45,11 @@ class FrimeApp:
                            self.settings.kb_threshold)
         if seed and not db.is_seeded(self.conn):
             self.load_seed()
+        # Site names and MIS names are never hidden by the password filter (FR-24).
+        names = [a for r in self.conn.execute("SELECT aliases FROM properties")
+                 for a in json.loads(r["aliases"])]
+        names += [p.name for p in self.roster.mis()]
+        protect_words(names)
 
     # ---------- seed ----------
     def load_seed(self, path: Path = SEED_FILE) -> None:
@@ -94,11 +100,21 @@ class FrimeApp:
             row = grid.setdefault(t["property"], {p: 0 for p in PRIORITY_NAMES})
             row[t["priority"]] += 1
         summaries = [self.tickets._summary(t) for t in active]
-        attended = c.execute("SELECT created_at, first_attended_at, attend_due FROM tickets"
-                             " WHERE first_attended_at IS NOT NULL").fetchall()
+        attended = c.execute("SELECT created_at, reopened_at, first_attended_at, attend_due"
+                             " FROM tickets WHERE first_attended_at IS NOT NULL").fetchall()
         mins = [(datetime.fromisoformat(r["first_attended_at"])
-                 - datetime.fromisoformat(r["created_at"])).total_seconds() / 60 for r in attended]
-        within = sum(1 for r in attended if r["first_attended_at"] <= r["attend_due"])
+                 - datetime.fromisoformat(r["reopened_at"] or r["created_at"])).total_seconds() / 60
+                for r in attended]
+        within = sum(1 for r in attended
+                     if datetime.fromisoformat(r["first_attended_at"])
+                     <= datetime.fromisoformat(r["attend_due"]))
+        # FR-08: a ticket nobody attended before its attend-by time is a miss too.
+        now = self.clock()
+        missed_unattended = sum(
+            1 for r in c.execute("SELECT attend_due FROM tickets WHERE first_attended_at IS NULL"
+                                 " AND status IN ('open','in_progress','waiting')")
+            if datetime.fromisoformat(r["attend_due"]) < now)
+        sla_total = len(attended) + missed_unattended
         answers = {r["answer_source"]: r["n"] for r in c.execute(
             "SELECT answer_source, COUNT(*) n FROM chat_log WHERE speaker='frime'"
             " GROUP BY answer_source")}
@@ -112,7 +128,8 @@ class FrimeApp:
                                 "property": s["property"], "subject": s["subject"]}
                                for s in summaries if s["attend_overdue"]],
             "avg_minutes_to_attend": round(sum(mins) / len(mins)) if mins else None,
-            "attended_within_sla_pct": round(100 * within / len(attended)) if attended else None,
+            "attended_within_sla_pct": round(100 * within / sla_total) if sla_total else None,
+            "sla_counted": sla_total,
             "answers": {"kb": kb_answers, "model": model_answers,
                         "kb_share_pct": round(100 * kb_answers / (kb_answers + model_answers))
                         if kb_answers + model_answers else None},

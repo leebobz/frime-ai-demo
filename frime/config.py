@@ -24,6 +24,9 @@ class Settings:
     db_path: Path
     kb_threshold: float     # 0..1, how sure a KB match must be to answer without Claude
     four_eyes: bool         # a KB article needs a second MIS person to approve it
+    # Demo mode trusts the "Signed in as" picker (X-Person). Off by default: with
+    # no real sign-in yet, the server then refuses every API call.
+    demo_mode: bool = False
 
 
 def load_settings() -> Settings:
@@ -39,6 +42,7 @@ def load_settings() -> Settings:
         db_path=Path(os.environ.get("FRIME_DB", "var/frime.db")),
         kb_threshold=float(os.environ.get("FRIME_KB_THRESHOLD", "0.55")),
         four_eyes=os.environ.get("FRIME_KB_FOUR_EYES", "1") not in ("0", "false", "no"),
+        demo_mode=os.environ.get("FRIME_DEMO_MODE", "0").lower() in ("1", "true", "yes"),
     )
 
 

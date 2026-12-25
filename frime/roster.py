@@ -26,6 +26,9 @@ class Person:
     tier: str | None = None
     covers: tuple[str, ...] = field(default_factory=tuple)
     categories: tuple[str, ...] = field(default_factory=tuple)
+    title: str = ""
+    approver: bool = False   # may approve knowledge base fixes
+    all_sites: tuple[str, ...] = field(default_factory=tuple)  # categories taken at every site
 
     @property
     def is_mis(self) -> bool:
@@ -35,10 +38,21 @@ class Person:
     def is_admin(self) -> bool:
         return self.role == "admin"
 
+    @property
+    def is_approver(self) -> bool:
+        return self.is_mis and self.approver
+
+    def takes(self, category: str, property_code: str) -> bool:
+        """Whether this tech takes this kind of ticket at this site."""
+        if category in self.all_sites:
+            return True
+        return property_code in self.covers and category in self.categories
+
 
 def _row(r: sqlite3.Row) -> Person:
     return Person(r["person_id"], r["name"], r["role"], r["property"], r["dept"], r["tier"],
-                  tuple(json.loads(r["covers"])), tuple(json.loads(r["categories"])))
+                  tuple(json.loads(r["covers"])), tuple(json.loads(r["categories"])),
+                  r["title"] or "", bool(r["approver"]), tuple(json.loads(r["all_sites"] or "[]")))
 
 
 class Roster:
@@ -61,6 +75,19 @@ class Roster:
 
     def admins(self) -> list[Person]:
         return [p for p in self.all() if p.is_admin]
+
+    def area_head(self, property_code: str) -> Person | None:
+        """Who a site's unassigned tickets escalate to (Bohol: Giovanni, Mactan and
+        Cebu: Manuel, the other BW Group sites: Dy). Falls back to the MIS Head."""
+        r = self.conn.execute("SELECT area_head FROM properties WHERE code=?",
+                              (property_code,)).fetchone()
+        if r is not None and r["area_head"]:
+            try:
+                return self.get(r["area_head"])
+            except NotFound:
+                pass
+        admins = self.admins()
+        return admins[0] if admins else None
 
     def require_mis(self, person: Person) -> None:
         if not person.is_mis:

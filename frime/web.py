@@ -3,8 +3,11 @@
     python -m frime.web                 # then open http://127.0.0.1:8770
 
 Prototype sign-in: you pick a sample person from a list and the browser sends
-their ID in a header. That is fine for a demo on one machine and NOT for a
-server: production puts Solea's sign-in in front (see README).
+their ID in a header. Anyone can send any ID that way, so the server only accepts
+it in demo mode (FRIME_DEMO_MODE=1 or --demo) and refuses every API call
+otherwise. Production puts Solea's sign-in in front (see README).
+
+    python -m frime.web --demo          # sample people, this machine only
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from .app import FrimeApp
-from .guardrails import IDENTITY_METHODS
+from .guardrails import IDENTITY_METHODS, redact_secrets
 from .roster import Denied, NotFound
 
 PAGE = (Path(__file__).parent / "static" / "index.html")
@@ -44,8 +47,9 @@ def route(app: FrimeApp, method: str, path: str, q: dict, person_id: str, body: 
     if path == "/api/chat" and method == "POST":
         return app.frime.handle(me, str(body["message"])[:2000], body.get("session_id"))
     if path == "/api/kb/search":
-        hits = K.search(q.get("q", ""))
-        app.audit.log("kb.search", me.person_id, me.role, q=q.get("q", ""),
+        query, redacted = redact_secrets(q.get("q", "")[:500])
+        hits = K.search(query)
+        app.audit.log("kb.search", me.person_id, me.role, q=query, secret_redacted=redacted,
                       top=hits[0]["kb_no"] if hits else None)
         return hits
     if path == "/api/kb" and method == "GET":
@@ -64,15 +68,19 @@ def route(app: FrimeApp, method: str, path: str, q: dict, person_id: str, body: 
                 K.record_view(no)
             return art
         if action == "feedback":
-            K.feedback(no, bool(body.get("helpful")))
+            counted = K.feedback(no, bool(body.get("helpful")), me.person_id)
             app.audit.log("kb.feedback", me.person_id, me.role, kb_no=no,
-                          helpful=bool(body.get("helpful")))
-            return {"ok": True}
+                          helpful=bool(body.get("helpful")), counted=counted)
+            return {"ok": True, "counted": counted}
         if action == "review":
             art = K.review(no, me, bool(body.get("approve")), body.get("note", ""),
                            body.get("edits"))
-            app.audit.log("kb.reviewed", me.person_id, me.role, kb_no=no,
-                          approved=art["status"] == "approved")
+            if art["status"] == "pending":
+                app.audit.log("kb.edited", me.person_id, me.role, kb_no=no,
+                              note="edited text waits for another MIS approver")
+            else:
+                app.audit.log("kb.reviewed", me.person_id, me.role, kb_no=no,
+                              approved=art["status"] == "approved")
             return art
         if action == "retire":
             art = K.retire(no, me, body.get("note", ""))
@@ -103,7 +111,9 @@ def route(app: FrimeApp, method: str, path: str, q: dict, person_id: str, body: 
     if m:
         no, action = m.groups()
         if method == "GET" and not action:
-            return T.view(no, me)
+            t = T.view(no, me)
+            app.audit.log("ticket.viewed", me.person_id, me.role, number=t["number"], via="web")
+            return t
         if method != "POST":
             raise ValueError("Use POST for ticket actions.")
         actions = {
@@ -136,6 +146,11 @@ def handle(app: FrimeApp, method: str, raw_path: str, person_id: str,
     by the in-browser build (frime/browser.py)."""
     url = urlparse(raw_path)
     q = {k: v[0] for k, v in parse_qs(url.query).items()}
+    if not getattr(app.settings, "demo_mode", False):
+        # The "Signed in as" picker is trust-me sign-in. Outside demo mode there
+        # is no sign-in yet, so nobody gets in.
+        return 401, {"error": "Sign-in is not set up on this server. FRIME AI only runs "
+                              "with sample people in demo mode (FRIME_DEMO_MODE=1)."}
     try:
         if url.path == "/api/meta":
             return 200, meta(app)
@@ -144,6 +159,13 @@ def handle(app: FrimeApp, method: str, raw_path: str, person_id: str,
         body = json.loads(body_text) if (method == "POST" and body_text) else {}
         return 200, route(app, method, url.path, q, person_id, body)
     except Denied as exc:
+        # FR-06: every refusal is in the audit log, with who tried what.
+        try:
+            role = app.roster.get(person_id).role
+        except NotFound:
+            role = None
+        app.audit.log("access.denied", person_id or None, role, method=method, path=url.path,
+                      reason=str(exc))
         return 403, {"error": str(exc)}
     except NotFound as exc:
         return 404, {"error": str(exc)}
@@ -191,15 +213,26 @@ def main() -> None:
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8770)
     ap.add_argument("--reset", action="store_true", help="delete the database and reseed")
+    ap.add_argument("--demo", action="store_true",
+                    help="demo mode: trust the sample-person picker (this machine only)")
     args = ap.parse_args()
+    from dataclasses import replace
     from .config import load_settings
     settings = load_settings()
+    if args.demo:
+        settings = replace(settings, demo_mode=True)
     if args.reset and settings.db_path.exists():
         settings.db_path.unlink()
     app = FrimeApp(settings)
     server = ThreadingHTTPServer((args.host, args.port), make_handler(app, threading.Lock()))
     print(f"FRIME AI on http://{args.host}:{args.port}  (model: {app.model.name}, "
           f"db: {settings.db_path})")
+    if not settings.demo_mode:
+        print("Demo mode is off and there is no real sign-in yet, so every API call is "
+              "refused. Use --demo or FRIME_DEMO_MODE=1 to try it with sample people.")
+    elif args.host not in ("127.0.0.1", "localhost", "::1"):
+        print("WARNING: demo mode on a non-local address. Anyone who can reach this port "
+              "can act as any sample person, including the MIS Head.")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
