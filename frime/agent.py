@@ -147,9 +147,12 @@ class Frime:
         return {"session_id": s.session_id, "reply": text, "source": source, "lang": s.lang,
                 **extra}
 
-    def _open_ticket(self, s: Session, person: Person, password_reset: bool = False) -> dict:
+    def _open_ticket(self, s: Session, person: Person, password_reset: bool = False,
+                     subject: str | None = None) -> dict:
         description = "\n".join(s.issue)
-        subject = s.issue[0].splitlines()[0][:80] if s.issue else "Chat request"
+        if subject is None:
+            subject = s.issue[0] if s.issue else "Chat request"
+        subject = subject.splitlines()[0][:80]
         t = self.tickets.create(person, subject, description, channel="chat",
                                 password_reset=password_reset, self_help=list(s.kb_tried))
         s.issue, s.kb_tried, s.last_kb = [], [], None
@@ -245,7 +248,8 @@ class Frime:
         # 5. password or account reset: never done by FRIME AI
         if is_password_reset(text):
             s.issue.append(text)
-            t = self._open_ticket(s, person, password_reset=True)
+            # The subject is the reset request itself, not an earlier message (FR-59).
+            t = self._open_ticket(s, person, password_reset=True, subject=text)
             msg = warn + line("reset_policy", s.lang) + "\n\n" + self._ticket_text(s, t)
             return self._reply(s, person, msg, "ticket", ticket=t)
 

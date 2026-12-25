@@ -101,4 +101,9 @@ won't wont word words work worked working works workstation workstations would w
 writer's written wrong wrote xerox yes yet you your yours yourself yung zoom
 i otp pad event events tomorrow showing respond panel checker sir mam maam ma'am engr ugma
 her his their getting asked lockout restart restarts hour hours karon
+syncing sync synced ma-save save saved browser chrome edge hinay luya daghan stopped meet meets complexity
+signal sulay try tried ko'g letters letter space katapusan gamay gikan naay bag-o human
+caps lock ctrl alt del ipad iphone macos vpn keyboard personal correctly gi-type okay
+gamit loops loop looping firefox fill fills filling rejects reject rejected prompt prompts autofill cellphone fo
+twice thrice once panel
 """.split())

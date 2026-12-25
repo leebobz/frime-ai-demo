@@ -98,6 +98,12 @@ CCTV_DEVICES = {"cctv", "dvr", "nvr"}
 POS_WORDS = {"pos", "simphony", "micros", "cashier", "register", "terminal", "outlet"}
 
 
+BUILDING_LOCKS = {"door", "pultahan", "pinto", "safe", "locker", "gate", "padlock", "keycard",
+                  "vault", "drawer", "cabinet"}
+ACCOUNT_WORDS = {"password", "login", "log", "account", "username", "user", "pc", "email",
+                 "outlook", "opera", "windows", "laptop", "computer", "system", "app"}
+
+
 def classify_category(text: str) -> tuple[str, int]:
     words = set(concepts(text)) | set(raw_tokens(text))
     best, best_score = "other", 0
@@ -105,6 +111,9 @@ def classify_category(text: str) -> tuple[str, int]:
         score = len(words & keys)
         if score > best_score:
             best, best_score = cat, score
+    # "Door lock sa room 1507 dili mo abli": a building lock, not an account (FR-61).
+    if best == "access" and words & BUILDING_LOCKS and not words & ACCOUNT_WORDS:
+        best = "other"
     if "menu" in words or ((best == "pos" or words & POS_WORDS) and words & (MENU_WORDS - {"menu"})):
         return "pos_menu", best_score + 1
     # "CCTV sa lobby walay display": the screen belongs to the CCTV, not a PC (FR-25).

@@ -185,13 +185,29 @@ _STOP = {
     "while", "karon", "ganina", "kagahapon", "gahapon", "daily", "hourly", "today",
     "tonight", "yesterday", "morning", "afternoon", "evening", "again,", "lately",
     "recently", "sukad", "pagkahuman", "human", "matag", "kada", "kung", "if", "when,",
+    # what happened to it, not what it is (FR-57): "password kay gi-reset na ni Sir Frime"
+    "gi-reset", "gireset", "gi-change", "gichange", "gi-update", "giupdate", "gi-ilis",
+    "na-reset", "nareset", "na-change", "nachange", "case", "sensitive", "case-sensitive",
+    "ngadto", "apelyido", "apelido", "pangalan", "ngalan", "surname", "lastname", "birthday",
+    "bday", "kaarawan", "daw", "kuno",
+    # "password kay ni-update ang Windows": kay as "because" (FR-58)
+    "stopped", "stop", "stops", "does", "did", "do", "has", "had", "was", "were", "been",
+    "given", "syncing", "sync", "synced", "saving", "save", "saved", "ma-save", "meet",
+    "meets", "daghan", "luya", "hinay", "dugay", "lisod", "lisud", "naa", "koy", "bag-ong",
+    "redacted", "[card", "keeps", "kept", "became", "got", "nagbag-o",
+    # more "because" words (FR-58): "password kay gamay ra kaayo ang letters"
+    "gamay", "gikan", "naay", "waay", "walay", "dako", "mubo", "taas", "kulang", "sobra",
+    "tungod", "basin", "murag", "morag", "parehas", "pareha", "lahi", "dugang",
+    "correctly", "correct", "properly", "right", "twice", "thrice", "once", "panel",
 }
 # After "is / kay / :", the password runs until one of these or the end of the phrase.
 # After "password:" these can still be the password itself ("password: since 2024").
+_AFFIX_VERB_RE = re.compile(r"^(?:ni|gi|na|mi|ma|mo|mu|nag|mag|naka|maka|ka)-[a-z]{3,}$")
 _TIME_WORDS = {"since", "before", "after", "every", "each", "during", "until", "till", "upon",
                "while", "karon", "ganina", "kagahapon", "gahapon", "daily", "hourly", "today",
                "tonight", "yesterday", "morning", "afternoon", "evening", "lately", "recently",
-               "sukad", "pagkahuman", "human", "matag", "kada", "kung", "if"}
+               "sukad", "pagkahuman", "human", "matag", "kada", "kung", "if", "correct",
+               "correctly", "right", "properly"}
 _END = (_STOP - _TIME_WORDS) | {"ug", "og", "para", "sa"}
 _WINDOW = 12          # words to look at after the password word
 _TOKEN_RE = re.compile(r"[:=]|[^\s:=]+")
@@ -358,6 +374,8 @@ def _secret_spans(text: str) -> list[tuple[int, int]]:
 
     def is_stop(k: int) -> bool:
         w = lw(k)
+        if _AFFIX_VERB_RE.match(w):
+            return True      # "ni-update", "gi-block", "na-lock": what happened (FR-58)
         if w not in _STOP and w.strip(".!?") not in _STOP:
             return False
         if w in _TIME_WORDS and k > 0 and lw(k - 1) in _SEPARATORS:
@@ -898,16 +916,140 @@ def _owner_word_spans(text: str) -> list[tuple[int, int]]:
             j += 1
         if j == k + 1 or j >= len(low):
             continue
-        cand = low[j].strip("?!.,;")
+        cand = low[j].strip("?!.,;[]")
         if not cand or cand in _NOT_PASSWORD_AFTER or cand in _STOP or cand in _HELP_WORDS \
                 or cand in _FILLER or cand in _HEADS or cand in _CONTEXT or _is_pw_word(cand) \
                 or cand.isdigit() and len(cand) < 3 or cand in _HONORIFICS \
+                or _AFFIX_VERB_RE.match(cand) or cand in ("i", "redacted") \
                 or (cand in COMMON_WORDS and re.match(r"^(?:gi|na|nag|mag|mo|mu|ma|ni)", cand)
                     and len(cand) > 5):
             continue     # "password nga gihatag nimo": a verb, not the password
         a, b = _core(toks[j][2])
         spans.append((toks[j][0] + a, toks[j][0] + b))
     return spans
+
+
+_PRONOUNS = {"anyone", "anybody", "someone", "somebody", "everyone", "nobody", "me", "you",
+             "him", "her", "them", "us", "it", "ako", "nimo", "kanila", "kaniya", "nako"}
+_AFTER_TO_RE = re.compile(
+    r"\b(?:password|passwd|pw|pin|passcode)\b[^.?!]{0,40}?\b(?:to|into|ngadto(?:\s+sa)?)\s+"
+    r"([^\s,.;?!]+)", re.IGNORECASE)
+_NAME_AS_PW_RE = re.compile(
+    r"\b(?:password|passwd|pw|pin|passcode)\b[^.?!]{0,30}?\b(?:akong|my|iyang|imong|ilang)\s+"
+    r"(?:apelyido|apelido|pangalan|ngalan|surname|last\s+name|first\s+name|name|birthday|bday)"
+    r"\s*[,:]?\s+([^\s,.;?!]+)", re.IGNORECASE)
+
+
+def _named_after_spans(text: str) -> list[tuple[int, int]]:
+    """"changed the password ngadto sa bluebird", "ang password kay akong apelyido,
+    Berdin": the word after "to" or after the name word is the password (FR-57)."""
+    spans = []
+    for rx in (_AFTER_TO_RE, _NAME_AS_PW_RE):
+        for m in rx.finditer(text):
+            w = m.group(1).lower()
+            if w in _FILLER or w in _NOT_PASSWORD_AFTER or w in _PRONOUNS:
+                continue
+            if rx is _NAME_AS_PW_RE and (w in _STOP or w in _HEADS or w in _CONTEXT):
+                continue
+            # "changed to X" only: "send your password ... to anyone" is not a change
+            if rx is _AFTER_TO_RE and not re.search(
+                    r"\b(?:chang|set|reset|updat|gi-|gi|ilis|palit|na-)\w*",
+                    text[max(0, m.start() - 30):m.end()], re.I):
+                continue
+            spans.append(m.span(1))
+    return spans
+
+
+# "why won't my password work? I'm using bluebird", "gamit nako ang soleaguest": in a
+# password message the word after these is what they typed, even a site name (FR-62).
+def _using_word_ok(word: str, rest: str) -> bool:
+    """True when the word after "I'm using / I typed" can't be the password: a device,
+    app, key or network name, a word like "my" or "the", or a device code like PC-FO01."""
+    w = word.lower().strip("'\"")
+    if not w or w in _USING_NOT or w in _FILLER or w in _STOP or w in _HEADS or \
+            w in _PLAIN_NOUNS or w in _NOT_PASSWORD_AFTER or _is_pw_word(w):
+        return True
+    if _is_asset(word) or "+" in w:
+        return True              # "PC-FO01", "Ctrl+Alt+Del"
+    nxt = rest.strip().split(" ", 1)[0].lower().strip(",.;?!") if rest.strip() else ""
+    if nxt in ("lock", "key", "wifi", "wi-fi", "network", "keyboard", "app", "account",
+               "laptop", "phone", "pc", "password"):
+        return True              # "caps lock", "SoleaStaff wifi"
+    return False
+
+
+_USING_RE = re.compile(
+    r"\b(?:i'?m\s+using|i\s+use|i\s+used|i\s+typed|i\s+type|i\s+keep\s+typing|"
+    r"i\s+entered|i\s+tried|gamit\s+nako(?:\s+ang)?|gigamit\s+nako(?:\s+ang)?|"
+    r"gi-?type\s+nako(?:\s+ang)?|akong\s+gi-?type)\s+([^\s,.;?!]+)", re.IGNORECASE)
+
+
+# Not a password after "I'm using / I typed" (FR-63, FR-64): devices, apps, keys, networks.
+_USING_NOT = {
+    "my", "the", "a", "an", "ang", "akong", "imong", "iyang", "this", "that", "same", "new",
+    "old", "another", "other", "different", "correctly", "correct", "right", "properly",
+    "phone", "cellphone", "mobile", "laptop", "pc", "desktop", "computer", "ipad", "iphone",
+    "tablet", "android", "samsung", "mac", "macbook", "macos", "windows", "linux", "chrome",
+    "edge", "firefox", "safari", "browser", "vpn", "keyboard", "mouse", "caps", "capslock",
+    "caps-lock", "numlock", "shift", "ctrl", "ctrl+alt+del", "ctrl+alt+delete", "alt", "del",
+    "delete", "enter", "wifi", "wi-fi", "network", "lan", "cable", "data", "hotspot", "email",
+    "e-mail", "gmail", "outlook", "teams", "app", "password", "passwords", "pin", "username",
+    "account", "both", "it", "them", "all", "everything", "nothing", "only", "just",
+    "twice", "thrice", "once", "again", "panel", "screen",
+}
+
+
+_AS_PASSWORD_RE = re.compile(
+    r"([^\s,.;?!]+)\s+(?:as|isip)\s+(?:my\s+|akong\s+|the\s+|ang\s+|our\s+|a\s+|an\s+)?"
+    r"(?:[A-Za-z0-9-]+\s+){0,2}(?:password|passwd|pw|pin|passcode)\b", re.IGNORECASE)
+
+
+def _as_password_spans(text: str) -> list[tuple[int, int]]:
+    """"I'm using firefox as my Outlook password": the word before "as my password"
+    is the password, even a device or app name (FR-66)."""
+    out = []
+    for m in _AS_PASSWORD_RE.finditer(text):
+        w = m.group(1).lower()
+        if w.strip("\"'“”") != w:
+            continue         # quoted: handled by _quoted_spans
+        if w in ("ok", "okay", "good", "fine", "safe", "strong", "weak", "allowed",
+                 "acceptable", "valid", "enough", "better", "best", "pwede", "maayo", "nindot"):
+            continue         # 'is "bluebird" ok as a password?': the quoted word is it
+        if w in ("same", "it", "this", "that", "one", "used", "set", "change", "changed",
+                 "use", "using", "typed", "type", "gamiton", "gamit", "wifi", "email",
+                 "password") or w in _FILLER or _is_pw_word(w):
+            continue
+        out.append(m.span(1))
+    return out
+
+
+_QUOTED_RE = re.compile(r"[\"“']([^\"“”'\s]{2,40})[\"”']")
+
+
+def _quoted_spans(text: str) -> list[tuple[int, int]]:
+    """'is "bluebird" ok as a password?': a quoted word in a password message (FR-69)."""
+    if not _strong_secret_word(text):
+        return []
+    out = []
+    for m in _QUOTED_RE.finditer(text):
+        if m.start() and text[m.start() - 1].isalnum():
+            continue         # an apostrophe inside a word: "Ma'am", "don't"
+        w = m.group(1).lower()
+        if _is_pw_word(w) or w in _HEADS or w in _STOP:
+            continue
+        out.append(m.span(1))
+    return out
+
+
+def _using_spans(text: str) -> list[tuple[int, int]]:
+    if not _strong_secret_word(text):
+        return []
+    out = []
+    for m in _USING_RE.finditer(text):
+        if _using_word_ok(m.group(1), text[m.end(1):]):
+            continue
+        out.append(m.span(1))
+    return out
 
 
 def _sweep_spans(text: str) -> list[tuple[int, int]]:
@@ -934,6 +1076,9 @@ _EXPIRY_RE = re.compile(
     r"(?:\s*date)?(?:\s*(?:kay|is|ay|:|=))*\s*(\d{1,2}\s*/\s*(?:\d{4}|\d{2}))\b", re.IGNORECASE)
 # "4 8 2 9 1 3": four or more single digits with spaces between (FR-45)
 _SPACED_DIGITS_RE = re.compile(r"(?<![\w.-])\d(?:[ ]\d){3,}(?![\w.-])")
+
+
+_DEVICE_NAME_RE = re.compile(r"^[A-Z]{2,5}(?:-[A-Z0-9]{1,8})+$")
 
 
 def _luhn(digits: str) -> bool:
@@ -1013,9 +1158,31 @@ def redact_secrets(text: str) -> tuple[str, bool]:
     the model must not see, because the rest of the number is gone."""
     cards = _card_spans(text)
     spans = _merge(_secret_spans(text) + _sweep_spans(text) + _layer_spans(text) +
-                   _round6_spans(text, bool(cards)) + _owner_word_spans(text))
+                   _round6_spans(text, bool(cards)) + _owner_word_spans(text) +
+                   _named_after_spans(text) + _using_spans(text) + _as_password_spans(text) +
+                   _quoted_spans(text))
     spans = [(s, e) for s, e in spans
              if not any(s < ce and cs < e for cs, ce, _ in cards)]
+    # A device name before the password word stays: "sa PC-FO01 ang password kay ..." (FR-65)
+    pw_at = next((m.start() for m in re.finditer(r"[^\s:=]+", text)
+                  if _is_pw_word(m.group().lower().strip(".,;:?!"))), None)
+    if pw_at is not None:
+        spans = [(s, e) for s, e in spans
+                 if not (e <= pw_at and _DEVICE_NAME_RE.match(text[s:e]) and _is_asset(text[s:e]))]
+    # Already hidden text stays as it is, so it never shows as "[[redacted]]" (FR-60).
+    done = [m.span() for m in re.finditer(r"\[redacted\]|\[card ending \d{4}\]", text)]
+    spans = [(s, e) for s, e in spans
+             if not any(ds <= s and e <= de for ds, de in done)]
+    trimmed = []
+    for s, e in spans:
+        for ds, de in done:
+            if s < de and ds < e:
+                if s < ds:
+                    trimmed.append((s, ds))
+                s = max(s, de)
+        if s < e and text[s:e].strip(" ,.;"):
+            trimmed.append((s, e))
+    spans = [(s, e) for s, e in trimmed if text[s:e].strip()]
     edits = [(s, e, REDACTED) for s, e in spans] + \
             [(s, e, f"[card ending {l4}]") for s, e, l4 in cards]
     for s, e, rep in sorted(edits, reverse=True):
@@ -1165,6 +1332,15 @@ _HELP_WORDS = {
     "nakalimtan", "wrong", "incorrect", "sayop", "locked", "requirement", "requirements",
     "rules", "often", "strength", "length", "characters", "manager", "required", "help",
     "tabang", "should", "dapat", "safe", "secure",
+    # complaints (FR-56): "my Outlook password is not working"
+    "not", "working", "work", "works", "incorrect", "invalid", "rejected", "rejecting",
+    "dili", "gana", "mogana", "mugana", "daw", "error", "failed", "fails", "failing",
+    "accepted", "accept", "denied", "mali", "sayop", "ayaw", "wala", "since", "after",
+    "hinay", "luya", "slow", "syncing", "sync", "save", "ma-save", "stopped", "meet",
+    "daghan", "naa", "gi-block", "ni-update", "blocked", "updated",
+    "gamay", "gikan", "naay", "sulay", "try", "tried", "signal", "human", "kulang",
+    "rejects", "reject", "loops", "loop", "looping", "fill", "fills", "correctly",
+    "twice", "thrice", "panel",
 }
 _ASSERT_AFTER = {":", "=", "is", "was", "kay", "ay", "mao", "are"}
 # "unsa ang password sa conference room?", "send the wifi password": asking MIS for a
@@ -1183,13 +1359,16 @@ def password_help_question(text: str) -> bool:
     quotes."""
     if not _strong_secret_word(text):
         return False
-    if any(q in text for q in ('"', "“", "”", "'", "`")) and re.search(r"[\"“”'`]\S", text):
+    if re.search(r"(?:^|\s)[\"“”'`]\S", text):     # a quoted word may be the password
         return False
     toks = [t for t in re.findall(r"[:=]|[^\s:=]+", text)]
     words = [t[slice(*_core(t))] for t in toks]
     low = [w.lower() for w in words]
-    if not (text.rstrip().endswith("?") or any(w in _HELP_WORDS for w in low)):
+    if not (text.rstrip().endswith("?") or any(w in _HELP_WORDS or _AFFIX_VERB_RE.match(w)
+                                                for w in low)):
         return False
+    if any(not _using_word_ok(m.group(1), text[m.end(1):]) for m in _USING_RE.finditer(text)):
+        return False         # "I'm using bluebird": the word after may be the password (FR-62)
     if _ASKS_FOR_IT_RE.search(text) and not _POLICY_Q_RE.search(text):
         return False
     for k, w in enumerate(words):
@@ -1199,11 +1378,19 @@ def password_help_question(text: str) -> bool:
         prev = low[k - 1] if k else ""
         if _is_pw_word(lw) or lw in {"pin", "mpin", "tpin", "pincode", "otp", "passcode",
                                      "code", "key", "combination", "combi", "susi", "pass"}:
-            if any(x in _ASSERT_AFTER for x in low[k + 1:k + 3]):
-                return False
+            for x in range(k + 1, min(k + 3, len(low))):
+                if low[x] in _ASSERT_AFTER:
+                    nxt = low[x + 1].strip("?!.,") if x + 1 < len(low) else ""
+                    if nxt and (nxt in _STOP or nxt in _HELP_WORDS or nxt in _NOT_PASSWORD_AFTER
+                                or _AFFIX_VERB_RE.match(nxt)):
+                        break        # "password is not working", "password kay gi-reset"
+                    return False
             continue
-        if _SAFE_RE.match(w) or lw in _PROTECTED or lw in _SHAPE_ALLOW:
+        if _SAFE_RE.match(w) or lw in _PROTECTED or lw in _SHAPE_ALLOW or lw in COMMON_WORDS:
             continue
+        nxt_w = low[k + 1].strip(",.?!") if k + 1 < len(low) else ""
+        if "+" in w or (nxt_w in ("wifi", "wi-fi", "network", "ssid") and not _shaped(w)):
+            continue     # "Ctrl+Alt+Del", "SoleaStaff wifi" (FR-63)
         if (_shaped(w) or _looks_secret(w)) and not _is_asset(w) and \
                 not _allowed_shape(w, prev):
             return False
@@ -1222,10 +1409,14 @@ def password_help_question(text: str) -> bool:
             continue
         if "-" in core and all(p in known for p in core.split("-") if p):
             continue
+        if _is_asset(words[k]) or "+" in core:
+            continue     # "PC-FO01", "Ctrl+Alt+Del"
+        if k + 1 < len(low) and low[k + 1].strip(",.?!") in ("wifi", "wi-fi", "network", "ssid"):
+            continue     # "SoleaStaff wifi": the network's name
         orig = words[k].strip("?!.,;:'\"")
         if orig[:1].isupper() and orig[1:].islower() and orig.isalpha() and \
-                (k == 0 or low[k - 1] in _HONORIFICS) and \
-                (k + 1 < len(low) and low[k + 1] not in _ASSERT_AFTER | {"ang", "nga", "ba"}):
+                (k == 0 or low[k - 1] in _HONORIFICS or low[k - 1] == "ni") and \
+                (k + 1 >= len(low) or low[k + 1] not in _ASSERT_AFTER | {"ang", "nga", "ba"}):
             continue     # "Joana keeps getting asked for her password": a name
         if core.endswith("'s") and core[:-2] in known:
             continue
