@@ -125,6 +125,8 @@ window.frimeReady.then(() => document.getElementById("boot").remove())
     <div class="cols" style="gap:12px">
       <div><label class="f">Location (office, outlet, room)</label><input id="nt_loc" class="full"></div>
       <div><label class="f">Asset or printer ID tag (if any)</label><input id="nt_tag" class="full"></div>
+      <div><label class="f">Contact person on site (required)</label><input id="nt_cname" class="full" placeholder="Name of the person the tech should look for"></div>
+      <div><label class="f">Their local or mobile number (required)</label><input id="nt_cnum" class="full" placeholder="local 1101 or 0917 123 4567"></div>
       <div><label class="f">Category (optional, FRIME AI can decide)</label><select id="nt_cat" class="full"></select></div>
       <div><label class="f">Property (optional, default is yours)</label><select id="nt_prop" class="full"></select></div>
     </div>
@@ -214,9 +216,11 @@ $("#chatf").onsubmit=e=>{e.preventDefault();const t=$("#chatq").value.trim();if(
 SAMPLES.forEach(q=>{const b=document.createElement("button");b.className="g";b.textContent=q;b.onclick=()=>sendChat(q);$("#chips").appendChild(b)});
 
 /* ---------- new ticket ---------- */
+function fillContact(){$("#nt_cname").value=ME?ME.name:"";$("#nt_cnum").value=ME&&ME.contact?ME.contact:""}
 $("#nt_go").onclick=()=>run(async()=>{const t=await api("/api/tickets",{body:{subject:$("#nt_subject").value,description:$("#nt_desc").value,
-  location:$("#nt_loc").value,asset_tag:$("#nt_tag").value,category:$("#nt_cat").value,property:$("#nt_prop").value}});
-  ["#nt_subject","#nt_desc","#nt_loc","#nt_tag"].forEach(s=>$(s).value="");
+  location:$("#nt_loc").value,asset_tag:$("#nt_tag").value,category:$("#nt_cat").value,property:$("#nt_prop").value,
+  contact_name:$("#nt_cname").value,contact_number:$("#nt_cnum").value}});
+  ["#nt_subject","#nt_desc","#nt_loc","#nt_tag"].forEach(s=>$(s).value="");fillContact();
   toast(`Ticket ${t.number} opened (${t.priority_name}). Assigned to ${t.assignee_name}.`);show("mine");showTicket(t.number,"#minedetail")});
 
 /* ---------- lists ---------- */
@@ -255,6 +259,7 @@ function renderTicket(t,target){const mis=ME.role!=="staff";const open=["open","
   <div class="grid">
    <div><span>Requester</span>${esc(t.requester_name)} · ${esc(t.dept)}</div><div><span>Property</span>${esc(propName(t.property))}</div>
    <div><span>Location</span>${esc(t.location||"—")}</div><div><span>Asset tag</span>${esc(t.asset_tag||"—")}</div>
+   <div><span>Contact on site</span>${esc(t.contact_name||"—")}${t.contact_number?" · "+esc(t.contact_number):""}</div><div></div>
    <div><span>Category</span>${esc(catName(t.category))}</div><div><span>With</span>${esc(t.assignee_name)}</div>
    <div><span>Opened</span>${fmt(t.created_at)} via ${esc(t.channel)}</div><div><span>Attend by</span>${fmt(t.attend_due)} ${t.attend_overdue?'<span class="late">overdue</span>':""}</div>
    <div><span>First attended</span>${fmt(t.first_attended_at)}${t.minutes_to_attend!=null?` (${t.minutes_to_attend} min)`:""}</div><div><span>Resolved</span>${fmt(t.resolved_at)}</div>
@@ -307,7 +312,7 @@ async function loadAudit(){const a=await run(()=>api("/api/audit?n=80"));if(!a)r
   const opt=(list,blank)=>`<option value="">${blank}</option>`+list.map(x=>`<option value="${esc(x.code)}">${esc(x.name)}</option>`).join("");
   $("#nt_cat").innerHTML=opt(META.categories,"Let FRIME AI decide");$("#nt_prop").innerHTML=opt(META.properties,"My property");$("#qprop").innerHTML=opt(META.properties,"All properties");
   const pick=()=>{ME=META.people.find(p=>p.person_id===$("#who").value);SESSION=null;$("#chatlog").innerHTML="";bubble("bot",`Hi! I'm FRIME AI, Solea MIS's help desk. Tell me what's wrong, in English, Bisaya or Taglish. I'll try the known fixes first, then open a ticket if needed.`);
-    ["#minedetail","#qdetail","#kbart","#kbhits"].forEach(s=>$(s).innerHTML="");buildNav()};
+    ["#minedetail","#qdetail","#kbart","#kbhits"].forEach(s=>$(s).innerHTML="");fillContact();buildNav()};
   $("#who").onchange=pick;pick()})();
 </script>
 </body>

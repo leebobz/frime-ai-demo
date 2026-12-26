@@ -29,6 +29,7 @@ class Person:
     title: str = ""
     approver: bool = False   # may approve knowledge base fixes
     all_sites: tuple[str, ...] = field(default_factory=tuple)  # categories taken at every site
+    contact: str = ""        # local or mobile number for the on-site contact field
 
     @property
     def is_mis(self) -> bool:
@@ -52,7 +53,8 @@ class Person:
 def _row(r: sqlite3.Row) -> Person:
     return Person(r["person_id"], r["name"], r["role"], r["property"], r["dept"], r["tier"],
                   tuple(json.loads(r["covers"])), tuple(json.loads(r["categories"])),
-                  r["title"] or "", bool(r["approver"]), tuple(json.loads(r["all_sites"] or "[]")))
+                  r["title"] or "", bool(r["approver"]), tuple(json.loads(r["all_sites"] or "[]")),
+                  (r["contact"] if "contact" in r.keys() else "") or "")
 
 
 class Roster:

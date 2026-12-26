@@ -101,7 +101,9 @@ def route(app: FrimeApp, method: str, path: str, q: dict, person_id: str, body: 
                         location=body.get("location", ""),
                         asset_tag=body.get("asset_tag", ""),
                         category=body.get("category") or None,
-                        property_code=body.get("property") or None)
+                        property_code=body.get("property") or None,
+                        contact_name=body.get("contact_name", ""),
+                        contact_number=body.get("contact_number", ""))
     if path == "/api/tickets/mine":
         return T.mine(me)
     if path == "/api/queue":

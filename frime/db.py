@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS people (
   property TEXT NOT NULL, dept TEXT NOT NULL, tier TEXT,
   covers TEXT NOT NULL DEFAULT '[]', categories TEXT NOT NULL DEFAULT '[]',
   active INTEGER NOT NULL DEFAULT 1, title TEXT NOT NULL DEFAULT '',
-  approver INTEGER NOT NULL DEFAULT 0, all_sites TEXT NOT NULL DEFAULT '[]');
+  approver INTEGER NOT NULL DEFAULT 0, all_sites TEXT NOT NULL DEFAULT '[]',
+  contact TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS kb_articles (
   id INTEGER PRIMARY KEY AUTOINCREMENT, kb_no TEXT UNIQUE,
   title TEXT NOT NULL, category TEXT NOT NULL, keywords TEXT NOT NULL DEFAULT '',
@@ -42,7 +43,8 @@ CREATE TABLE IF NOT EXISTS tickets (
   identity_required INTEGER NOT NULL DEFAULT 0, identity_verified_by TEXT,
   identity_method TEXT, created_at TEXT NOT NULL, attend_due TEXT NOT NULL,
   resolve_due TEXT NOT NULL, first_attended_at TEXT, resolved_at TEXT, closed_at TEXT,
-  resolution TEXT, kb_ref TEXT, reopened_at TEXT);
+  resolution TEXT, kb_ref TEXT, reopened_at TEXT,
+  contact_name TEXT NOT NULL DEFAULT '', contact_number TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS ticket_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL REFERENCES tickets(id),
   ts TEXT NOT NULL, actor_id TEXT NOT NULL, kind TEXT NOT NULL,
@@ -87,7 +89,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
     pcols = {r["name"] for r in conn.execute("PRAGMA table_info(people)")}
     for col, ddl in (("title", "TEXT NOT NULL DEFAULT ''"),
                      ("approver", "INTEGER NOT NULL DEFAULT 0"),
-                     ("all_sites", "TEXT NOT NULL DEFAULT '[]'")):
+                     ("all_sites", "TEXT NOT NULL DEFAULT '[]'"),
+                     ("contact", "TEXT NOT NULL DEFAULT ''")):
         if col not in pcols:
             conn.execute(f"ALTER TABLE people ADD COLUMN {col} {ddl}")
     if "area_head" not in {r["name"] for r in conn.execute("PRAGMA table_info(properties)")}:
@@ -95,6 +98,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
     tcols = {r["name"] for r in conn.execute("PRAGMA table_info(tickets)")}
     if "reopened_at" not in tcols:
         conn.execute("ALTER TABLE tickets ADD COLUMN reopened_at TEXT")
+    for col in ("contact_name", "contact_number"):
+        if col not in tcols:
+            conn.execute(f"ALTER TABLE tickets ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
     conn.commit()
 
 
@@ -112,8 +118,9 @@ def load_reference(conn: sqlite3.Connection, seed: dict) -> None:
     for p in seed["people"]:
         conn.execute(
             "INSERT INTO people (person_id,name,role,property,dept,tier,covers,categories,title,"
-            "approver,all_sites) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            "approver,all_sites,contact) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
             (p["person_id"], p["name"], p["role"], p["property"], p["dept"], p.get("tier"),
              json.dumps(p.get("covers", [])), json.dumps(p.get("categories", [])),
-             p.get("title", ""), int(bool(p.get("approver"))), json.dumps(p.get("all_sites", []))))
+             p.get("title", ""), int(bool(p.get("approver"))), json.dumps(p.get("all_sites", [])),
+             p.get("contact", "")))
     conn.commit()

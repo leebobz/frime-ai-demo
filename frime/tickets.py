@@ -9,6 +9,7 @@ visible to MIS only.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import datetime, timedelta
 from typing import Callable
@@ -22,6 +23,10 @@ from .triage import PRIORITY_NAMES, SLA, due_times, route, triage
 OPEN_STATES = ("open", "in_progress", "waiting")
 STAFF_REOPEN_DAYS = 7
 
+
+# "local 1101", "ext. 2301", "0917 123 4567", "+63 917 123 4567", "(032) 236-1234"
+_CONTACT_NUMBER_RE = re.compile(
+    r"(?:(?:local|loc|ext|extension|tel|mobile|cell)\.?\s*)?\+?[\d\s().-]{3,24}", re.IGNORECASE)
 
 class TicketService:
     def __init__(self, conn: sqlite3.Connection, roster: Roster, kb: KnowledgeBase,
@@ -87,8 +92,11 @@ class TicketService:
     def create(self, requester: Person, subject: str, description: str, *,
                location: str = "", asset_tag: str = "", category: str | None = None,
                property_code: str | None = None, channel: str = "portal",
-               password_reset: bool | None = None, self_help: list[str] | None = None) -> dict:
+               password_reset: bool | None = None, self_help: list[str] | None = None,
+               contact_name: str | None = None, contact_number: str | None = None) -> dict:
         self._check_codes(category, property_code)
+        contact_name, contact_number = self._contact(requester, channel, contact_name,
+                                                     contact_number)
         # Triage reads the words as typed, in memory only, so a hidden password can't
         # hide the site or the kind of problem (FR-24). Only redacted text is stored.
         raw_text = f"{subject.strip()}\n{description.strip()}"
@@ -108,12 +116,13 @@ class TicketService:
         cur = self.conn.execute(
             "INSERT INTO tickets (number,requester_id,property,dept,location,asset_tag,category,"
             "priority,subject,description,status,assigned_to,channel,triage_reason,"
-            "identity_required,created_at,attend_due,resolve_due)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "identity_required,created_at,attend_due,resolve_due,contact_name,contact_number)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (number, requester.person_id, tri.property, requester.dept, location.strip(),
              asset_tag.strip(), tri.category, tri.priority, subject, description, "open",
              assignee, channel, tri.reason, int(tri.identity_required),
-             created.isoformat(), attend_due.isoformat(), resolve_due.isoformat()))
+             created.isoformat(), attend_due.isoformat(), resolve_due.isoformat(),
+             contact_name, contact_number))
         tid = cur.lastrowid
         self._event(tid, requester.person_id, "created", description, channel=channel)
         if self_help:
@@ -202,6 +211,29 @@ class TicketService:
         self.audit.log("ticket.comment", person.person_id, person.role, number=t["number"],
                        internal=internal, secret_redacted=redacted)
         return self.view(t["number"], person)
+
+    def _contact(self, requester: Person, channel: str, name: str | None,
+                 number: str | None) -> tuple[str, str]:
+        """Who the tech meets on site. Required on the ticket form; a chat ticket uses
+        the requester and their profile number. A password typed here is hidden like
+        anywhere else, and the number must look like a local or mobile number."""
+        from_form = channel == "portal" and (name is not None or number is not None)
+        name = (name or "").strip()
+        number = (number or "").strip()
+        if not from_form:
+            # Chat tickets and internal callers: the requester and their profile number.
+            name = name or requester.name
+            number = number or requester.contact
+        elif not name or not number:
+            raise Denied("Please add the contact person on site: a name and a local or "
+                         "mobile number.")
+        name, _ = redact_secrets(name[:80])
+        if number:
+            if not _CONTACT_NUMBER_RE.fullmatch(number) or redact_secrets(number)[1] or \
+                    not 3 <= sum(c.isdigit() for c in number) <= 13:
+                raise Denied("The contact number should be a local or mobile number, like "
+                             "local 1101 or 0917 123 4567.")
+        return name, number[:40]
 
     def view(self, number: str, viewer: Person) -> dict:
         t = self._row(number)

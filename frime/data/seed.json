@@ -1,5 +1,5 @@
 {
-  "_note": "Sample staff, tickets and articles are invented. The MIS team are the real first FRIME users (first names only, Dec 25, 2026); no passwords, emails or phone numbers.",
+  "_note": "Sample staff, tickets and articles are invented. The MIS team are the real first FRIME users (first names only, Dec 25, 2026); no passwords, emails or phone numbers. Sample staff local numbers are invented.",
   "properties": [
     {"code": "SMR", "name": "Solea Mactan Resort", "aliases": ["mactan", "smr"], "area_head": "MT04"},
     {"code": "SSR", "name": "Solea Seaview Resort", "aliases": ["seaview", "ssr"], "area_head": "MT04"},
@@ -30,12 +30,12 @@
     {"code": "pos_menu", "name": "POS menu and item update"}
   ],
   "people": [
-    {"person_id": "ST01", "name": "Front Office Staff (sample)", "role": "staff", "property": "SMR", "dept": "Front Office"},
-    {"person_id": "ST02", "name": "Accounting Clerk (sample)", "role": "staff", "property": "SMR", "dept": "Accounting"},
-    {"person_id": "ST03", "name": "Purchasing Officer (sample)", "role": "staff", "property": "SCR", "dept": "Purchasing"},
-    {"person_id": "ST04", "name": "HR Assistant (sample)", "role": "staff", "property": "BWF", "dept": "HRD"},
-    {"person_id": "ST05", "name": "Restaurant Cashier (sample)", "role": "staff", "property": "SAR", "dept": "F&B"},
-    {"person_id": "ST06", "name": "Cafe Cashier (sample)", "role": "staff", "property": "NCM", "dept": "F&B"},
+    {"person_id": "ST01", "name": "Front Office Staff (sample)", "role": "staff", "property": "SMR", "dept": "Front Office", "contact": "local 1101"},
+    {"person_id": "ST02", "name": "Accounting Clerk (sample)", "role": "staff", "property": "SMR", "dept": "Accounting", "contact": "local 1205"},
+    {"person_id": "ST03", "name": "Purchasing Officer (sample)", "role": "staff", "property": "SCR", "dept": "Purchasing", "contact": "local 1310"},
+    {"person_id": "ST04", "name": "HR Assistant (sample)", "role": "staff", "property": "BWF", "dept": "HRD", "contact": "local 1402"},
+    {"person_id": "ST05", "name": "Restaurant Cashier (sample)", "role": "staff", "property": "SAR", "dept": "F&B", "contact": "local 2105"},
+    {"person_id": "ST06", "name": "Cafe Cashier (sample)", "role": "staff", "property": "NCM", "dept": "F&B", "contact": "local 3101"},
     {"person_id": "MA01", "name": "Dy", "title": "Director of MIS", "role": "admin", "property": "SMR", "dept": "MIS", "tier": "admin", "covers": ["SMR", "SSR", "SPR", "SCR", "SRR", "SAR", "BBC", "NCC", "NCM", "KCA", "GCFC", "BWF", "SVAN"], "categories": [], "approver": true},
     {"person_id": "MT04", "name": "Manuel", "title": "Systems Administrator / Junior Manager", "role": "tech", "property": "SMR", "dept": "MIS", "tier": "specialist", "covers": ["SMR", "SSR", "SPR", "SCR", "SRR", "SAR", "BBC", "NCC", "NCM", "KCA", "GCFC", "BWF", "SVAN"], "categories": ["opera", "pos", "email", "access"], "approver": true},
     {"person_id": "MT03", "name": "Giovanni", "title": "Network and Communications Administrator / Senior Supervisor", "role": "tech", "property": "SCR", "dept": "MIS", "tier": "specialist", "covers": ["SMR", "SSR", "SPR", "SCR", "SRR", "SAR", "BBC", "NCC", "NCM", "KCA", "GCFC", "BWF", "SVAN"], "categories": ["network", "phone", "cctv"], "approver": true},
