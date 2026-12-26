@@ -176,6 +176,16 @@ LINES = {
         "ceb": "Nindot, naayo na. Gi-log nako aron mahibaw ang MIS nga mi-work ang steps.",
         "tl": "Ayos, naayos na. Na-log ko ito para alam ng MIS na gumana ang steps.",
     },
+    "ask_contact_number": {
+        "en": "Which local or mobile number should the tech call? (for example local 1101 or 0917 123 4567)",
+        "ceb": "Unsa nga local o mobile number ang tawagan sa tech? (pananglitan local 1101 o 0917 123 4567)",
+        "tl": "Anong local o mobile number ang tatawagan ng tech? (halimbawa local 1101 o 0917 123 4567)",
+    },
+    "ask_contact_again": {
+        "en": "That doesn't look like a phone number. Please send a local or mobile number, like local 1101 or 0917 123 4567, or reply \"skip\" to open the ticket without one.",
+        "ceb": "Dili na murag phone number. Palihug ihatag ang local o mobile number, pananglitan local 1101 o 0917 123 4567, o tubaga ug \"skip\" para i-open ang ticket nga walay number.",
+        "tl": "Mukhang hindi iyan phone number. Pakibigay ang local o mobile number, halimbawa local 1101 o 0917 123 4567, o sumagot ng \"skip\" para buksan ang ticket nang walang number.",
+    },
     "need_issue": {
         "en": "Tell me the problem in a sentence or two first (what, where, since when), then I can open a ticket.",
         "ceb": "Isulti una ang problema sa usa o duha ka sentence (unsa, asa, sukad kanus-a), dayon maka-open ko ug ticket.",

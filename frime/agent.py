@@ -27,7 +27,7 @@ from .kb import KnowledgeBase
 from .lang import concepts, detect, fold, line, raw_tokens
 from .model import FallbackRequest, ModelAdapter, ModelError
 from .roster import Denied, NotFound, Person
-from .tickets import TicketService
+from .tickets import TicketService, valid_contact_number
 from .triage import triage
 
 TICKET_RE = re.compile(r"\bMIS-\d{4}-\d{4}\b", re.IGNORECASE)
@@ -84,6 +84,9 @@ STATUS_WORDS = {"status", "ticket", "update", "updates", "kumusta", "musta", "ba
 SECRET_WORDS = {"password", "redacted", "pin", "pwd", "passwd", "passcode", "otp"}
 
 
+SKIP_WORDS = {"skip", "none", "wala", "walay", "no number", "n/a", "laktaw"}
+
+
 @dataclass
 class Session:
     session_id: str
@@ -93,6 +96,9 @@ class Session:
     kb_tried: list[str] = field(default_factory=list)
     last_kb: str | None = None
     history: list[dict] = field(default_factory=list)
+    # A ticket waiting for the contact number (FR-70): its arguments, kept until the
+    # person sends a number or "skip".
+    pending_ticket: dict | None = None
 
 
 def _not_fixed(text: str) -> bool:
@@ -148,13 +154,14 @@ class Frime:
                 **extra}
 
     def _open_ticket(self, s: Session, person: Person, password_reset: bool = False,
-                     subject: str | None = None) -> dict:
+                     subject: str | None = None, contact_number: str | None = None) -> dict:
         description = "\n".join(s.issue)
         if subject is None:
             subject = s.issue[0] if s.issue else "Chat request"
         subject = subject.splitlines()[0][:80]
         t = self.tickets.create(person, subject, description, channel="chat",
-                                password_reset=password_reset, self_help=list(s.kb_tried))
+                                password_reset=password_reset, self_help=list(s.kb_tried),
+                                contact_number=contact_number)
         s.issue, s.kb_tried, s.last_kb = [], [], None
         return t
 
@@ -233,6 +240,20 @@ class Frime:
             self.audit.log("kb.helpful", person.person_id, person.role, kb_no=kb_no)
             return self._reply(s, person, line("fixed_thanks", s.lang), "system", kb_no=kb_no)
 
+        # 3b. a ticket waits for the contact number (FR-70)
+        if s.pending_ticket is not None:
+            pend = s.pending_ticket
+            number = text.strip().rstrip(".")
+            skip = fold(number) in SKIP_WORDS
+            if not skip and not valid_contact_number(number):
+                return self._reply(s, person, line("ask_contact_again", s.lang), "system")
+            s.pending_ticket = None
+            t = self._open_ticket(s, person, password_reset=pend["password_reset"],
+                                  subject=pend["subject"], contact_number=None if skip else number)
+            msg = (line("reset_policy", s.lang) + "\n\n" if pend["password_reset"] else "") + \
+                self._ticket_text(s, t)
+            return self._reply(s, person, msg, "ticket", ticket=t)
+
         # 4. open ticket (also "not fixed" and the like)
         if _has(text, OPEN_TICKET) or (not_fixed and (s.last_kb or s.issue)):
             extra = [w for w in concepts(text) if w not in {"open", "ticket", "create", "file"}]
@@ -242,12 +263,20 @@ class Frime:
                 return self._reply(s, person, warn + line("need_issue", s.lang), "system")
             if s.last_kb:
                 self.kb.feedback(s.last_kb, False, person.person_id)
-            t = self._open_ticket(s, person, password_reset=is_password_reset(" ".join(s.issue)))
+            reset = is_password_reset(" ".join(s.issue))
+            if not person.contact:
+                # No number on the profile: ask before saving the ticket (FR-70).
+                s.pending_ticket = {"password_reset": reset, "subject": None}
+                return self._reply(s, person, warn + line("ask_contact_number", s.lang), "system")
+            t = self._open_ticket(s, person, password_reset=reset)
             return self._reply(s, person, warn + self._ticket_text(s, t), "ticket", ticket=t)
 
         # 5. password or account reset: never done by FRIME AI
         if is_password_reset(text):
             s.issue.append(text)
+            if not person.contact:
+                s.pending_ticket = {"password_reset": True, "subject": text}
+                return self._reply(s, person, warn + line("ask_contact_number", s.lang), "system")
             # The subject is the reset request itself, not an earlier message (FR-59).
             t = self._open_ticket(s, person, password_reset=True, subject=text)
             msg = warn + line("reset_policy", s.lang) + "\n\n" + self._ticket_text(s, t)

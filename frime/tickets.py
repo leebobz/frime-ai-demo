@@ -24,9 +24,32 @@ OPEN_STATES = ("open", "in_progress", "waiting")
 STAFF_REOPEN_DAYS = 7
 
 
-# "local 1101", "ext. 2301", "0917 123 4567", "+63 917 123 4567", "(032) 236-1234"
-_CONTACT_NUMBER_RE = re.compile(
-    r"(?:(?:local|loc|ext|extension|tel|mobile|cell)\.?\s*)?\+?[\d\s().-]{3,24}", re.IGNORECASE)
+# "local 1101", "ext. 2301", "0917 123 4567", "+63 917 123 4567", "(032) 236-1234",
+# "0917 123 4567 ext 12", and two of them: "local 1101 / 0917 123 4567" (FR-71)
+_ONE_NUMBER_RE = re.compile(
+    r"(?:(?:local|loc|ext|extension|tel|mobile|cell)\.?\s*)?\+?[\d\s().-]{3,24}"
+    r"(?:\s*(?:ext|extension|loc|local|x)\.?\s*\d{1,6})?", re.IGNORECASE)
+_NUMBER_SPLIT_RE = re.compile(r"\s*(?:/|,|;|\bor\b|\bo\b|\bug\b|\band\b)\s*", re.IGNORECASE)
+
+
+def valid_contact_number(number: str) -> bool:
+    """One or two local or mobile numbers, each with 3 to 13 digits (an extension may
+    add up to 6 more). A password or card number never passes."""
+    number = number.strip()
+    if not number or len(number) > 60:
+        return False
+    parts = [p for p in _NUMBER_SPLIT_RE.split(number) if p.strip()]
+    if not 1 <= len(parts) <= 2:
+        return False
+    for p in parts:
+        p = p.strip()
+        if not _ONE_NUMBER_RE.fullmatch(p) or redact_secrets(p)[1]:
+            return False
+        main = re.split(r"(?i)\s*(?:ext|extension|x)\.?\s*(?=\d)", p)[0] if \
+            re.match(r"(?i)^(?!ext|extension)", p) else p
+        if not 3 <= sum(c.isdigit() for c in main) <= 13:
+            return False
+    return True
 
 class TicketService:
     def __init__(self, conn: sqlite3.Connection, roster: Roster, kb: KnowledgeBase,
@@ -229,11 +252,10 @@ class TicketService:
                          "mobile number.")
         name, _ = redact_secrets(name[:80])
         if number:
-            if not _CONTACT_NUMBER_RE.fullmatch(number) or redact_secrets(number)[1] or \
-                    not 3 <= sum(c.isdigit() for c in number) <= 13:
+            if not valid_contact_number(number):
                 raise Denied("The contact number should be a local or mobile number, like "
                              "local 1101 or 0917 123 4567.")
-        return name, number[:40]
+        return name, number[:60]
 
     def view(self, number: str, viewer: Person) -> dict:
         t = self._row(number)
