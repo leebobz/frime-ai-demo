@@ -813,58 +813,91 @@ _PRODUCT_LABELS = {"os", "app", "apps", "ver", "version", "browser", "sw", "soft
                    "program", "system", "platform", "build", "release", "update"}
 
 
+_HYPHEN_WORDS_RE = re.compile(r"[A-Za-z]+(?:-[A-Za-z]+)+")
+_INTERFACE_RE = re.compile(r"(?:gi|fa|te|ge|xe|eth|et|po|vl)?-?\d+(?:/\d+)+", re.I)
+_CODE_LABELS = {"error", "err", "code", "ip", "ora"}
+
+
+def nospace_pair_hit(text: str) -> bool:
+    """Did a no-space pair ("jdela/Hello123") trip the filter? FRIME then adds a hint
+    to put spaces around the slash if it wasn't a password."""
+    for tok in text.split():
+        a0, b0 = _core(tok)
+        core = tok[a0:b0]
+        if "://" in core or core.count("/") + core.count("|") + core.count(":") != 1:
+            continue
+        sep = next(c for c in "/|:" if c in core)
+        left, right = core.split(sep)
+        if _nospace_pair_secret(left, right, sep):
+            return True
+    return False
+
+
+def _digits(w: str) -> int:
+    return sum(c.isdigit() for c in w)
+
+
 def _stem(w: str) -> str:
     return re.sub(r"[\d\W_]+", "", w).lower()
 
 
 def _nospace_pair_secret(left: str, right: str, sep: str) -> bool:
-    """Is "left<sep>right", typed with no space, a user name and a password?"""
-    if not left or not right or len(right) < 4 or not _NOSPACE_USER_RE.fullmatch(left):
+    """Is "left<sep>right", typed with no space, a user name and a password?
+
+    Safe side (Dy, Dec 27: "Go safe side"): any word joined by / | or : to something
+    with a digit (or a symbol) is hidden. The only exceptions are URLs, file paths and
+    files, IPs, times, dates, interfaces ("Fa0/1") and error or ticket numbers. Pairs
+    like "Port1/port2" or "Windows10/Windows11" get the warning; that is a known limit
+    (KNOWN_LIMITS in tests/phrases.py), and spaces around the slash keep them."""
+    if not left or not right or not _NOSPACE_USER_RE.fullmatch(left):
         return False
-    low_left = left.lower()
     if "@" not in left and _DOMAIN_END_RE.search(left):
-        return False                    # "solea.com/booking"
-    if low_left in _NUMBER_LABELS or low_left in _RECORD_LABELS or low_left in _ITEM_STEMS:
-        return False                    # "PO/2026-001", "Room/1205", "kb/KB-0010"
+        return False                    # "solea.com/booking", "x.com/Hello123"
     if sep == ":" and len(left) < 2:
         return False                    # "C:..."
+    if left.lower() in _CODE_LABELS:
+        return False                    # "Error:0x80070005", "IP:192.168.1.1"
     if _FILE_END_RE.search(right) or _IP_RE.match(right) or _SAFE_RE.match(right):
-        return False                    # "docs/Report2026.xlsx", "Router/192.168.1.1"
-    if _MOBILE_AT_RE.fullmatch(right):
-        return not left.isdigit()       # "jdelacruz/09171234567"; "1101/0917..." stays
+        return False                    # "docs/Report2026.xlsx", "kb/KB-0010"
+    if _INTERFACE_RE.fullmatch(left + "/" + right):
+        return False                    # "Fa0/1", "Gi1/24"
+    if _HYPHEN_WORDS_RE.fullmatch(right):
+        return False                    # "Sales/Marketing-Team"
+    has_d = any(c.isdigit() for c in right)
+    has_sym = any(not c.isalnum() and c not in "-." for c in right)
+    if right.isdigit() and len(right) < 4 and any(c.isdigit() for c in left):
+        return False                    # "VLAN10/20", "Room101/102"
+    return has_d or (has_sym and len(right) >= 4 and any(c.isalpha() for c in right))
+
+
+def _spaced_items(left: str, right: str) -> bool:
+    """ "Port1 / port2", "Windows10 / Windows11", "Teams / Outlook2021",
+    "Bldg2 / Rm201", "PO / 2026-001": with spaces around the slash these read as
+    two items, which is what FRIME's hint tells people to type. "hk01 / hk2026",
+    "opera / opera123" and "admin / 48213579" are still passwords."""
+    if re.search(r"[^\w.-]", right) or not any(c.isdigit() for c in right):
+        return False
     left_num = any(c.isdigit() for c in left)
-    if right.isdigit():
-        # "frontdesk/1234", "user1/123456" hide; "Room101/102", "FO-PC01/2026", "24/7" stay.
-        return len(right) >= 6 or (len(right) >= 4 and not left_num)
-    if _DATE_RE.fullmatch(right) or _RECORD_ID_RE.fullmatch(right):
-        return False                    # "invoice/INV2026-0012"
+    if re.fullmatch(r"\d{4}(?:-\d{1,6})?", right):
+        return left_num or left.lower() in _NUMBER_LABELS or left.lower() in _RECORD_LABELS
     ls, rs = _stem(left), _stem(right)
-    if rs in _PRODUCTS and (ls in _PRODUCTS or ls in _PRODUCT_LABELS):
-        return False                    # "Teams/Outlook2021", "OS:Win11" (FR-84)
-    # Two of the same kind of numbered item: "Windows10/Windows11", "port1/port2",
-    # "Bldg2/Rm201". Only when the left side has a number too and both are written
-    # alike, so "admin/admin123", "hk01/Hk2026" and "jdela/Mis2026" are passwords (FR-83).
-    if left_num and ls and rs and _case_shape(left) == _case_shape(right) and \
-            (ls == rs or ls.startswith(rs) or rs.startswith(ls) or
-             (ls in _ITEM_STEMS and rs in _ITEM_STEMS)):
+    if not ls or not rs:
         return False
-    if _is_asset(right):
+    if ls in _PRODUCTS and rs in _PRODUCTS and ls != rs:
+        return True                     # "Teams / Outlook2021", "Win11 / Office365"
+    if not left_num:
         return False
-    return _password_like(right)
+    if ls == rs or ls.startswith(rs) or rs.startswith(ls):
+        return _digits(left) == _digits(right) or ls in _PRODUCTS
+    return ls in _ITEM_STEMS and rs in _ITEM_STEMS
 
 
 def _item_token(w: str) -> bool:
-    """ "VLAN10", "port2", "eth0", "VLAN10/VLAN20", "Cat6/Cat5e": numbered network items."""
-    parts = re.split(r"[/|]", w)
-    if len(parts) > 2 or not all(parts):
+    """ "VLAN10", "port2", "eth0" in a message about connecting: numbered network items,
+    not a Wi-Fi password (FR-82)."""
+    if not any(c.isdigit() for c in w) or not re.fullmatch(r"[A-Za-z]+\d+[A-Za-z]?", w):
         return False
-    stems = [_stem(p) for p in parts]
-    if not all(any(c.isdigit() for c in p) for p in parts):
-        return False
-    if len(parts) == 2 and stems[0] and stems[1] and \
-            (stems[0].startswith(stems[1]) or stems[1].startswith(stems[0])):
-        return True
-    return all(st in _ITEM_STEMS for st in stems)
+    return _stem(w) in _ITEM_STEMS
 
 
 def _password_like(w: str) -> bool:
@@ -982,7 +1015,8 @@ def _layer_spans(text: str) -> list[tuple[int, int]]:
                 continue
         if toks[k][2] in ("/", "|") and (_shaped(words[k + 1]) or _looks_secret(words[k + 1])) \
                 and not _is_asset(words[k + 1]) and not _SAFE_RE.match(words[k + 1]) \
-                and not _phone_after_slash(text, toks, low, k):
+                and not _phone_after_slash(text, toks, low, k) \
+                and not _spaced_items(words[k - 1], words[k + 1]):
             add(k + 1)
     # "jdelacruz/Hello123", "j.delacruz|Welcome1", "FO01:Pass1234": a user name and a
     # password joined with no space (FR-79, FR-81). One scored rule for / | and :, so

@@ -21,7 +21,7 @@ from datetime import datetime
 from typing import Callable
 
 from .audit import AuditLog
-from .guardrails import (is_password_reset, mask_codes, mentions_secret,
+from .guardrails import (nospace_pair_hit, is_password_reset, mask_codes, mentions_secret,
                          password_help_question, redact_secrets)
 from .kb import KnowledgeBase
 from .lang import concepts, detect, fold, line, raw_tokens
@@ -315,6 +315,9 @@ class Frime:
         self.audit.log("chat.question", person.person_id, person.role, session=s.session_id,
                        lang=s.lang, secret_redacted=redacted)
         warn = line("password_warning", s.lang) + "\n\n" if redacted else ""
+        if redacted and nospace_pair_hit(message):
+            # "Port1/port2" can trip the safe-side rule; spaces keep it (Dy, Dec 27).
+            warn = warn.rstrip("\n") + " " + line("slash_hint", s.lang) + "\n\n"
 
         # 1. ticket status by number
         m = TICKET_RE.search(text)

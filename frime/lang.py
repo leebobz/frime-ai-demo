@@ -186,6 +186,11 @@ LINES = {
         "ceb": "Dili na murag phone number. Palihug ihatag ang local o mobile number, pananglitan local 1101 o 0917 123 4567, o tubaga ug \"skip\" para i-open ang ticket nga walay number.",
         "tl": "Mukhang hindi iyan phone number. Pakibigay ang local o mobile number, halimbawa local 1101 o 0917 123 4567, o sumagot ng \"skip\" para buksan ang ticket nang walang number.",
     },
+    "slash_hint": {
+        "en": "If this isn't a password, put spaces around the slash.",
+        "ceb": "Kung dili ni password, butangi ug space ang duha ka kilid sa slash.",
+        "tl": "Kung hindi ito password, lagyan ng space ang magkabilang gilid ng slash.",
+    },
     "contact_added": {
         "en": "Thanks, I added the number to {number}. The tech will call you there.",
         "ceb": "Salamat, gidugang nako ang number sa {number}. Tawagan ka sa tech didto.",
