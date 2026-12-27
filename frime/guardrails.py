@@ -819,6 +819,27 @@ _HYPHEN_WORDS_RE = re.compile(r"[A-Za-z]+(?:-[A-Za-z]+)+")
 # A real switch port: "Gi1/0/24", "Fa0/1", "Te1/1/1". Short slot and port numbers
 # only, so "fa01/123456" and "po123/456789" are passwords (FR-88).
 _INTERFACE_RE = re.compile(r"(?:gi|fa|te|ge|xe|eth)?-?\d{1,2}(?:/\d{1,3})+", re.I)
+# Record numbers with a known prefix only: "PO/2026-001", "invoice/INV2026-0012" (FR-91).
+_RECORD_PREFIXES = {"po", "so", "inv", "invoice", "jo", "ref", "ticket", "dr", "rr", "or"}
+_RECORD_RE = re.compile(r"(?:[A-Za-z]{2,3})?(?:19|20)\d\d-\d{3,6}")
+# Month abbreviations that are also first names never count as a month before a year.
+_NAME_MONTHS = {"jan", "may", "june", "april", "august", "aug", "june"}
+
+
+def _date_pair(low_left: str, right: str) -> bool:
+    """ "Dec/27", "Dec/2026", "Q4/2026", "FY2026/2027" are dates; "jan/1234",
+    "may/2026", "june/2026" are not (FR-91)."""
+    if low_left in _MONTHS:
+        if re.fullmatch(r"\d{1,2}", right):
+            return 1 <= int(right) <= 31
+        return bool(re.fullmatch(r"(?:19|20)\d\d", right)) and low_left not in _NAME_MONTHS
+    if re.fullmatch(r"q[1-4]", low_left):
+        return bool(re.fullmatch(r"(?:19|20)\d\d", right))
+    if re.fullmatch(r"fy(?:19|20)\d\d", low_left):
+        return bool(re.fullmatch(r"(?:19|20)?\d\d", right))
+    return False
+
+
 _MONTHS = {"jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "sept", "oct", "nov",
            "dec", "january", "february", "march", "april", "june", "july", "august",
            "september", "october", "november", "december"}
@@ -843,8 +864,16 @@ def nospace_pair_hit(text: str) -> bool:
 def _numeric_pair_secret(left: str, right: str, sep: str) -> bool:
     """ "10234/482913": an employee number and an all-number password. Not a phone
     pair ("1101/09171234567") or a date (FR-88)."""
-    return sep in "/|" and left.isdigit() and right.isdigit() and len(right) >= 6 \
-        and not _MOBILE_AT_RE.fullmatch(right) and not _MOBILE_AT_RE.fullmatch(left)
+    if not (sep in "/|" and left.isdigit() and right.isdigit()):
+        return False
+    if _MOBILE_AT_RE.fullmatch(right) or _MOBILE_AT_RE.fullmatch(left):
+        return False                    # "1101/09171234567"
+    if re.fullmatch(r"(?:19|20)\d\d", left) and re.fullmatch(r"(?:19|20)\d\d", right):
+        return False                    # "2025/2026"
+    if len(left) == len(right) and abs(int(left) - int(right)) <= 50:
+        return False                    # "1205/1206", "2101/2102": two rooms
+    # "10234/482913", "10234/4829", "10234/12345" (FR-88, FR-92)
+    return len(right) >= 6 or (len(left) >= 4 and len(right) >= 4)
 
 
 def _digits(w: str) -> int:
@@ -878,45 +907,38 @@ def _nospace_pair_secret(left: str, right: str, sep: str) -> bool:
     if _HYPHEN_WORDS_RE.fullmatch(right):
         return False                    # "Sales/Marketing-Team"
     low_left = left.lower()
-    if (low_left in _MONTHS and re.fullmatch(r"\d{1,4}", right)) or \
-            (re.fullmatch(r"q[1-4]", low_left) and re.fullmatch(r"(?:19|20)\d\d", right)) or \
-            re.fullmatch(r"fy(?:19|20)\d\d", low_left) and re.fullmatch(r"(?:19|20)?\d\d", right) or \
-            (low_left in _RECORD_LABELS and re.fullmatch(r"\d{4}-\d{1,6}", right)) or \
-            _RECORD_ID_RE.fullmatch(right):
-        return False                    # "Dec/27", "Q4/2026", "FY2026/2027", "PO/2026-001" (FR-89)
+    if _date_pair(low_left, right) or \
+            (low_left in _RECORD_PREFIXES and _RECORD_RE.fullmatch(right)):
+        return False                    # "Dec/27", "Q4/2026", "PO/2026-001" (FR-89, FR-91)
     has_d = any(c.isdigit() for c in right)
     has_sym = any(not c.isalnum() and c not in "-." for c in right)
-    if right.isdigit() and len(right) < 4 and any(c.isdigit() for c in left):
-        return False                    # "VLAN10/20", "Room101/102"
+    if right.isdigit():
+        return len(right) >= 4          # "user1/1234" hides; "VLAN10/20", "Room101/102" stay (FR-92)
     return has_d or (has_sym and len(right) >= 4 and any(c.isalpha() for c in right))
 
 
 def _spaced_items(left: str, right: str) -> bool:
-    """ "Port1 / port2", "Windows10 / Windows11", "Teams / Outlook2021",
-    "Bldg2 / Rm201", "PO / 2026-001", "FO-PC01 / 2026": with spaces around the slash
-    these read as two items, which is what FRIME's hint tells people to type.
-    Accounts stay passwords: "opera1 / opera2026", "user1 / 1234", "fo01 / fo02",
-    "staff1 / staff2" (FR-87)."""
+    """ "Port1 / port2", "CAM01 / CAM02", "Windows10 / Windows11", "Teams / Outlook2021",
+    "PO / 2026-001": with spaces around the slash these read as two items, which is
+    what FRIME's hint tells people to type. A shared word counts as two items only
+    when both numbers have the same digit count, so "ap01 / ap2026", "opera01 /
+    opera2026" and "unit1 / unit2026" are passwords (FR-87, FR-90)."""
     if re.search(r"[^\w.-]", right) or not any(c.isdigit() for c in right):
         return False
-    left_num = any(c.isdigit() for c in left)
-    if re.fullmatch(r"\d{4}(?:-\d{1,6})?", right):
-        return left.lower() in _NUMBER_LABELS or left.lower() in _RECORD_LABELS or \
-            ("-" in left and _is_asset(left))
+    if _RECORD_RE.fullmatch(right):
+        return left.lower() in _RECORD_PREFIXES        # "PO / 2026-001"
+    if right.isdigit():
+        return False                    # "FO01 / 2026", "user1 / 1234"
     ls, rs = _stem(left), _stem(right)
     if not ls or not rs:
         return False
     if ls in _PRODUCTS and rs in _PRODUCTS and ls != rs:
         return True                     # "Teams / Outlook2021", "Win11 / Office365"
-    if not left_num:
+    if not any(c.isdigit() for c in left):
         return False
-    same = ls == rs or ls.startswith(rs) or rs.startswith(ls)
-    if same and ls in _PRODUCTS:
-        # "Windows10 / Windows11", "Office365 / Office2019"; not "opera1 / opera2026"
-        return _digits(left) == _digits(right) or _digits(left) >= 2
-    if same and ls in _ITEM_STEMS:
-        return True                     # "Port1 / port2", "Villa12 / Villa14"
-    return not same and ls in _ITEM_STEMS and rs in _ITEM_STEMS     # "Bldg2 / Rm201"
+    # Same word, same digit count, and a real item or product word: "Port1 / port2",
+    # "CAM01 / CAM02", "Windows10 / Windows11"; not "fo01 / fo02", "staff1 / staff2".
+    return ls == rs and _digits(left) == _digits(right) and (ls in _ITEM_STEMS or ls in _PRODUCTS)
 
 
 def _item_token(w: str) -> bool:
@@ -1056,6 +1078,8 @@ def _layer_spans(text: str) -> list[tuple[int, int]]:
         sep = next(c for c in "/|:" if c in core)
         left, right = core.split(sep)
         r0 = start + a0 + len(left) + 1
+        if left.isdigit() and _MOBILE_AT_RE.match(text, r0):
+            continue                                # "1101/0917 123 4567": local + mobile
         if _numeric_pair_secret(left, right, sep):
             spans.append((r0, r0 + len(right)))     # "10234/482913" (FR-88)
             continue
