@@ -800,6 +800,19 @@ def _case_shape(w: str) -> str:
     return "title" if letters[0].isupper() and all(c.islower() for c in letters[1:]) else "mixed"
 
 
+_RECORD_ID_RE = re.compile(r"[A-Za-z]{2,4}-?\d{2,4}-\d{3,6}")
+# Product and version names: "Teams/Outlook2021", "OS:Win11", "Office365/Office2019".
+_PRODUCTS = {"win", "windows", "office", "outlook", "teams", "excel", "word", "powerpoint",
+             "opera", "simphony", "chrome", "edge", "firefox", "safari", "zoom", "ios",
+             "android", "macos", "ubuntu", "dynamics", "powererp", "sql", "server", "exchange",
+             "sharepoint", "onedrive", "acrobat", "adobe", "photoshop", "autocad", "anydesk",
+             "teamviewer", "yeastar", "peplink", "fortigate", "ruijie", "synology", "vmware",
+             "esxi", "hyperv", "linux", "debian", "centos", "rhel", "php", "python", "java",
+             "node", "mysql", "postgres", "postgresql", "oracle", "ora", "kb", "sp"}
+_PRODUCT_LABELS = {"os", "app", "apps", "ver", "version", "browser", "sw", "software", "client",
+                   "program", "system", "platform", "build", "release", "update"}
+
+
 def _stem(w: str) -> str:
     return re.sub(r"[\d\W_]+", "", w).lower()
 
@@ -819,17 +832,22 @@ def _nospace_pair_secret(left: str, right: str, sep: str) -> bool:
         return False                    # "docs/Report2026.xlsx", "Router/192.168.1.1"
     if _MOBILE_AT_RE.fullmatch(right):
         return not left.isdigit()       # "jdelacruz/09171234567"; "1101/0917..." stays
+    left_num = any(c.isdigit() for c in left)
     if right.isdigit():
-        # "frontdesk/1234" hides; "Room101/102", "FO-PC01/2026", "24/7" stay.
-        return len(right) >= 4 and not any(c.isdigit() for c in left)
-    if _DATE_RE.fullmatch(right):
-        return False
+        # "frontdesk/1234", "user1/123456" hide; "Room101/102", "FO-PC01/2026", "24/7" stay.
+        return len(right) >= 6 or (len(right) >= 4 and not left_num)
+    if _DATE_RE.fullmatch(right) or _RECORD_ID_RE.fullmatch(right):
+        return False                    # "invoice/INV2026-0012"
     ls, rs = _stem(left), _stem(right)
-    if ls and rs and (ls == rs or ls.startswith(rs) or rs.startswith(ls)) and \
-            (any(c.isdigit() for c in left) or _case_shape(left) == _case_shape(right)):
-        return False                    # "Windows10/Windows11", "port1/port2"; not "ADMIN/Admin123"
-    if rs in _ITEM_STEMS:
-        return False                    # "Bldg2/Rm201", "invoice/INV2026-0012"
+    if rs in _PRODUCTS and (ls in _PRODUCTS or ls in _PRODUCT_LABELS):
+        return False                    # "Teams/Outlook2021", "OS:Win11" (FR-84)
+    # Two of the same kind of numbered item: "Windows10/Windows11", "port1/port2",
+    # "Bldg2/Rm201". Only when the left side has a number too and both are written
+    # alike, so "admin/admin123", "hk01/Hk2026" and "jdela/Mis2026" are passwords (FR-83).
+    if left_num and ls and rs and _case_shape(left) == _case_shape(right) and \
+            (ls == rs or ls.startswith(rs) or rs.startswith(ls) or
+             (ls in _ITEM_STEMS and rs in _ITEM_STEMS)):
+        return False
     if _is_asset(right):
         return False
     return _password_like(right)
@@ -855,7 +873,7 @@ def _password_like(w: str) -> bool:
     has_d = any(c.isdigit() for c in w)
     has_a = any(c.isalpha() for c in w)
     has_sym = any(not c.isalnum() for c in w)
-    return has_a and (has_d or (has_sym and len(w) >= 6))
+    return has_a and (has_d or has_sym)
 _PHONE_BEFORE_RE = re.compile(
     r"(?:^|[\s:,(])(?:(?:\+?63[\s.-]?|0)9\d{2}[\s.-]?\d{3}[\s.-]?\d{4}"
     r"|\(?0\d{1,3}\)?[\s.-]?\d{3}[\s.-]?\d{4})$")
@@ -976,8 +994,12 @@ def _layer_spans(text: str) -> list[tuple[int, int]]:
             continue
         sep = next(c for c in "/|:" if c in core)
         left, right = core.split(sep)
-        if _nospace_pair_secret(left, right, sep):
-            r0 = start + a0 + len(left) + 1
+        r0 = start + a0 + len(left) + 1
+        mob = _MOBILE_AT_RE.match(text, r0)
+        if mob and right and right[0] in "+0123456789" and not left.isdigit() and \
+                _NOSPACE_USER_RE.fullmatch(left) and left.lower() not in _PHONE_LABELS:
+            spans.append((r0, mob.end()))   # "jdela|0917 123 4567": the whole number (FR-84)
+        elif _nospace_pair_secret(left, right, sep):
             spans.append((r0, r0 + len(right)))
     # "staff@solea.com Hello123": the word right after an email address (FR-46)
     for k in range(len(words) - 1):
