@@ -787,8 +787,10 @@ _DATE_RE = re.compile(r"\d{1,4}(?:[/-]\d{1,4}){0,2}$")
 # Letter stems that name a thing with a number, not a password: "Rm201", "INV2026-0012".
 _ITEM_STEMS = {"rm", "room", "flr", "floor", "bldg", "building", "pc", "rev", "ver", "v", "port",
                "eth", "lan", "wan", "vlan", "cat", "inv", "po", "so", "dr", "or", "sn", "sku",
-               "kb", "mis", "ch", "cam", "unit", "lane", "line", "ext", "loc", "local", "tbl",
-               "table", "villa", "cottage", "hp", "fo", "hk", "pos", "t", "w", "wing", "zone"}
+               "kb", "ch", "cam", "camera", "unit", "lane", "line", "ext", "loc", "local", "tbl",
+               "table", "villa", "cottage", "wing", "zone", "ap", "switch", "sw", "printer",
+               "gi", "fa", "te", "ge", "nvr", "dvr", "ups", "rack", "x"}
+# Department and role words that name accounts ("hk01", "fo01", "pos1"): never items.
 
 
 def _case_shape(w: str) -> str:
@@ -814,7 +816,12 @@ _PRODUCT_LABELS = {"os", "app", "apps", "ver", "version", "browser", "sw", "soft
 
 
 _HYPHEN_WORDS_RE = re.compile(r"[A-Za-z]+(?:-[A-Za-z]+)+")
-_INTERFACE_RE = re.compile(r"(?:gi|fa|te|ge|xe|eth|et|po|vl)?-?\d+(?:/\d+)+", re.I)
+# A real switch port: "Gi1/0/24", "Fa0/1", "Te1/1/1". Short slot and port numbers
+# only, so "fa01/123456" and "po123/456789" are passwords (FR-88).
+_INTERFACE_RE = re.compile(r"(?:gi|fa|te|ge|xe|eth)?-?\d{1,2}(?:/\d{1,3})+", re.I)
+_MONTHS = {"jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "sept", "oct", "nov",
+           "dec", "january", "february", "march", "april", "june", "july", "august",
+           "september", "october", "november", "december"}
 _CODE_LABELS = {"error", "err", "code", "ip", "ora"}
 
 
@@ -828,9 +835,16 @@ def nospace_pair_hit(text: str) -> bool:
             continue
         sep = next(c for c in "/|:" if c in core)
         left, right = core.split(sep)
-        if _nospace_pair_secret(left, right, sep):
+        if _nospace_pair_secret(left, right, sep) or _numeric_pair_secret(left, right, sep):
             return True
     return False
+
+
+def _numeric_pair_secret(left: str, right: str, sep: str) -> bool:
+    """ "10234/482913": an employee number and an all-number password. Not a phone
+    pair ("1101/09171234567") or a date (FR-88)."""
+    return sep in "/|" and left.isdigit() and right.isdigit() and len(right) >= 6 \
+        and not _MOBILE_AT_RE.fullmatch(right) and not _MOBILE_AT_RE.fullmatch(left)
 
 
 def _digits(w: str) -> int:
@@ -863,6 +877,13 @@ def _nospace_pair_secret(left: str, right: str, sep: str) -> bool:
         return False                    # "Fa0/1", "Gi1/24"
     if _HYPHEN_WORDS_RE.fullmatch(right):
         return False                    # "Sales/Marketing-Team"
+    low_left = left.lower()
+    if (low_left in _MONTHS and re.fullmatch(r"\d{1,4}", right)) or \
+            (re.fullmatch(r"q[1-4]", low_left) and re.fullmatch(r"(?:19|20)\d\d", right)) or \
+            re.fullmatch(r"fy(?:19|20)\d\d", low_left) and re.fullmatch(r"(?:19|20)?\d\d", right) or \
+            (low_left in _RECORD_LABELS and re.fullmatch(r"\d{4}-\d{1,6}", right)) or \
+            _RECORD_ID_RE.fullmatch(right):
+        return False                    # "Dec/27", "Q4/2026", "FY2026/2027", "PO/2026-001" (FR-89)
     has_d = any(c.isdigit() for c in right)
     has_sym = any(not c.isalnum() and c not in "-." for c in right)
     if right.isdigit() and len(right) < 4 and any(c.isdigit() for c in left):
@@ -872,14 +893,16 @@ def _nospace_pair_secret(left: str, right: str, sep: str) -> bool:
 
 def _spaced_items(left: str, right: str) -> bool:
     """ "Port1 / port2", "Windows10 / Windows11", "Teams / Outlook2021",
-    "Bldg2 / Rm201", "PO / 2026-001": with spaces around the slash these read as
-    two items, which is what FRIME's hint tells people to type. "hk01 / hk2026",
-    "opera / opera123" and "admin / 48213579" are still passwords."""
+    "Bldg2 / Rm201", "PO / 2026-001", "FO-PC01 / 2026": with spaces around the slash
+    these read as two items, which is what FRIME's hint tells people to type.
+    Accounts stay passwords: "opera1 / opera2026", "user1 / 1234", "fo01 / fo02",
+    "staff1 / staff2" (FR-87)."""
     if re.search(r"[^\w.-]", right) or not any(c.isdigit() for c in right):
         return False
     left_num = any(c.isdigit() for c in left)
     if re.fullmatch(r"\d{4}(?:-\d{1,6})?", right):
-        return left_num or left.lower() in _NUMBER_LABELS or left.lower() in _RECORD_LABELS
+        return left.lower() in _NUMBER_LABELS or left.lower() in _RECORD_LABELS or \
+            ("-" in left and _is_asset(left))
     ls, rs = _stem(left), _stem(right)
     if not ls or not rs:
         return False
@@ -887,9 +910,13 @@ def _spaced_items(left: str, right: str) -> bool:
         return True                     # "Teams / Outlook2021", "Win11 / Office365"
     if not left_num:
         return False
-    if ls == rs or ls.startswith(rs) or rs.startswith(ls):
-        return _digits(left) == _digits(right) or ls in _PRODUCTS
-    return ls in _ITEM_STEMS and rs in _ITEM_STEMS
+    same = ls == rs or ls.startswith(rs) or rs.startswith(ls)
+    if same and ls in _PRODUCTS:
+        # "Windows10 / Windows11", "Office365 / Office2019"; not "opera1 / opera2026"
+        return _digits(left) == _digits(right) or _digits(left) >= 2
+    if same and ls in _ITEM_STEMS:
+        return True                     # "Port1 / port2", "Villa12 / Villa14"
+    return not same and ls in _ITEM_STEMS and rs in _ITEM_STEMS     # "Bldg2 / Rm201"
 
 
 def _item_token(w: str) -> bool:
@@ -1029,6 +1056,9 @@ def _layer_spans(text: str) -> list[tuple[int, int]]:
         sep = next(c for c in "/|:" if c in core)
         left, right = core.split(sep)
         r0 = start + a0 + len(left) + 1
+        if _numeric_pair_secret(left, right, sep):
+            spans.append((r0, r0 + len(right)))     # "10234/482913" (FR-88)
+            continue
         mob = _MOBILE_AT_RE.match(text, r0)
         if mob and right and right[0] in "+0123456789" and not left.isdigit() and \
                 _NOSPACE_USER_RE.fullmatch(left) and left.lower() not in _PHONE_LABELS:
