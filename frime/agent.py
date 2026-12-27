@@ -138,6 +138,17 @@ _NO_NUMBER_RE = re.compile(
     r"(?:number|numero|phone|cp|contact|local)\b")
 
 
+# "Ay naa na diay internet", "nibalik na ang wifi": it's back (FR-78).
+_BACK_RE = re.compile(r"\b(?:naa na(?: diay|y| ang)?|ni-?balik na|mi-?balik na|balik na|back na"
+                      r"|back (?:up|online)|naa nay)\b")
+_BACK_BLOCK = {"problema", "problem", "guba", "error", "wala", "dili", "hinay", "slow", "not"}
+
+
+def _back_again(text: str) -> bool:
+    t = fold(text)
+    return bool(_BACK_RE.search(t)) and not any(w in _BACK_BLOCK for w in raw_tokens(t))
+
+
 def _is_skip(text: str) -> bool:
     plain = re.sub(r"[^\w\s'/]", " ", fold(text)).strip()
     plain = re.sub(r"\s+", " ", plain)
@@ -272,7 +283,7 @@ class Frime:
             return "number", n, ""
         if _is_skip(raw):
             return "skip", "", ""
-        if _has(text, FIXED) and not not_fixed:
+        if (_has(text, FIXED) or _back_again(text)) and not not_fixed:
             return "fixed", "", ""
         if is_password_reset(text):
             return "moved_on", "", ""
@@ -282,6 +293,8 @@ class Frime:
             return "again", "", ""          # a number that doesn't look right
         if raw.endswith("?") and len(words) <= 3:
             return "again", "", ""          # "unsa?": they didn't get the question
+        if _has(text, OPEN_TICKET) and classify_category(raw)[0] == "other":
+            return "skip", "", ""       # "please open a ticket for me now" (FR-77)
         problem = [w for w in concepts(raw) if w not in _NOT_PROBLEM]
         category = classify_category(raw)[0] if problem else "other"
         if len(words) >= 7 or len(problem) >= 3 or category != "other":
@@ -391,8 +404,8 @@ class Frime:
 
 
         # 3a. "naayo na" right after an urgent ticket: note it on the ticket (FR-78)
-        if _has(text, FIXED) and not not_fixed and s.urgent_ticket and not s.issue \
-                and not s.last_kb:
+        if (_has(text, FIXED) or _back_again(text)) and not not_fixed and s.urgent_ticket \
+                and not s.issue and not s.last_kb:
             no, s.urgent_ticket = s.urgent_ticket, None
             self.tickets.comment(no, person, "Requester says it is working now: " + text[:200])
             return self._reply(s, person, warn + line("urgent_fixed", s.lang, number=no), "system")
