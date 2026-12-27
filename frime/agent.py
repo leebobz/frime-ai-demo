@@ -28,7 +28,7 @@ from .lang import concepts, detect, fold, line, raw_tokens
 from .model import FallbackRequest, ModelAdapter, ModelError
 from .roster import Denied, NotFound, Person
 from .tickets import TicketService, valid_contact_number
-from .triage import triage
+from .triage import classify_category, triage
 
 TICKET_RE = re.compile(r"\bMIS-\d{4}-\d{4}\b", re.IGNORECASE)
 MY_TICKETS = ("my ticket", "my tickets", "akong ticket", "akong mga ticket", "tickets ko",
@@ -97,7 +97,15 @@ _NUMBER_FILLER = {"my", "number", "is", "ang", "akong", "kay", "ni", "sa", "call
                   "tawagi", "ko", "me", "at", "on", "numero", "nako", "ug", "phone", "cp",
                   "contact", "here", "ito", "yung", "po", "lang", "please", "pls", "or", "o",
                   "and", "local", "loc", "ext", "extension", "tel", "mobile", "cell", "x",
-                  "mao", "kini", "na", "ra", "it's", "its", "use", "gamita", "the", "this"}
+                  "mao", "kini", "na", "ra", "it's", "its", "use", "gamita", "the", "this",
+                  "salamat", "thanks", "thank", "you", "ty", "tnx", "salamat po", "maam", "sir"}
+# Words that don't make a reply a new problem (FR-77, FR-78).
+_NOT_PROBLEM = {"open", "ticket", "create", "file", "later", "salamat", "thanks", "ok", "okay",
+                "yes", "no", "not", "wala", "skip", "number", "lang", "na", "pa", "sige", "fo",
+                "front", "desk", "office", "si", "naa", "dinhi", "diri", "here", "lobby"}
+_NAME_SLASH_NUMBER_RE = re.compile(
+    r"(?:(?P<name>[A-Za-z][A-Za-z.' ]{0,30}?)|(?P<local>(?:local\s*)?\d{3,6}))\s*/\s*"
+    r"(?P<num>(?:\+?63[\s.-]?|0)9\d{2}[\s.-]?\d{3}[\s.-]?\d{4})", re.IGNORECASE)
 _NUMBER_SPAN_RE = re.compile(
     r"(?:(?:local|loc|ext|extension|tel|mobile|cell)\.?\s*)?\+?\(?\d[\d\s().,/;-]*\d"
     r"(?:\s*(?:ext|extension|loc|local|x)\.?\s*\d{1,6})?"
@@ -158,6 +166,8 @@ class Session:
     # A ticket waiting for the contact number (FR-70): its arguments, kept until the
     # person sends a number or "skip".
     pending_ticket: dict | None = None
+    # The urgent ticket FRIME just opened, so "naayo na" can be noted on it (FR-78).
+    urgent_ticket: str | None = None
 
 
 def _not_fixed(text: str) -> bool:
@@ -236,28 +246,49 @@ class Frime:
         parts.append(line("kb_followup", lang))
         return "\n\n".join(parts)
 
-    def _number_answer(self, text: str, redacted: bool, not_fixed: bool) -> tuple[str, str]:
-        """What a reply to "Which number should the tech call?" is: ("number", n),
-        ("skip", ""), ("fixed", ""), ("moved_on", "") or ("again", "")."""
+    def _number_answer(self, text: str, message: str, redacted: bool,
+                       not_fixed: bool) -> tuple[str, str, str]:
+        """What a reply to "Which number should the tech call?" is, as (kind, number, note):
+        "number", "skip", "fixed", "moved_on" (a new problem or a reset request) or
+        "again". Short replies are sorted by what they hold, not by a list of phrases
+        (FR-77, FR-78): a number wins; a new problem needs problem words; anything else
+        short is an answer without a number, kept as a note for the tech."""
         raw = text.strip().rstrip(".!")
-        if redacted and not is_password_reset(text):
-            return "again", ""          # a password typed here: warn and ask again
-        if not redacted:
-            n = _find_number(raw)
-            if n:
-                return "number", n
-        if _is_skip(raw) or (_has(text, OPEN_TICKET) and len(raw.split()) <= 4):
-            return "skip", ""           # "open ticket" again: save it without a number (FR-77)
+        words = raw.split()
+        if redacted:
+            # "Lea / 0917 123 4567", "1101 / 0917 123 4567": a name or local and a mobile,
+            # which the password filter hides as a pair (FR-80).
+            m = _NAME_SLASH_NUMBER_RE.fullmatch(message.strip().rstrip(".!"))
+            if m:
+                number = (m.group("local") + " / " if m.group("local") else "") + m.group("num")
+                if valid_contact_number(number):
+                    note = "On-site contact: " + m.group("name") if m.group("name") else ""
+                    return "number", number, note
+            if is_password_reset(text):
+                return "moved_on", "", ""
+            return "again", "", ""          # a password typed here: warn and ask again
+        n = _find_number(raw)
+        if n:
+            return "number", n, ""
+        if _is_skip(raw):
+            return "skip", "", ""
         if _has(text, FIXED) and not not_fixed:
-            return "fixed", ""
+            return "fixed", "", ""
+        if is_password_reset(text):
+            return "moved_on", "", ""
         letters = [w for w in raw_tokens(raw) if not any(c.isdigit() for c in w)
                    and fold(w) not in _NUMBER_FILLER]
-        digits = sum(c.isdigit() for c in raw)
-        if not redacted and digits >= 3 and len(letters) <= 1:
-            return "again", ""          # a number that doesn't look right
-        if redacted or is_password_reset(text) or _has(text, OPEN_TICKET) or len(raw.split()) >= 4:
-            return "moved_on", ""
-        return "again", ""
+        if any(c.isdigit() for c in raw) and len(letters) <= 1:
+            return "again", "", ""          # a number that doesn't look right
+        if raw.endswith("?") and len(words) <= 3:
+            return "again", "", ""          # "unsa?": they didn't get the question
+        problem = [w for w in concepts(raw) if w not in _NOT_PROBLEM]
+        category = classify_category(raw)[0] if problem else "other"
+        if len(words) >= 7 or len(problem) >= 3 or category != "other":
+            return "moved_on", "", ""
+        # "naa sa FO si Lea", "later na lang", "open ticket na lang pls": no number.
+        note = "" if _has(text, OPEN_TICKET) or not problem else "On-site note: " + raw[:120]
+        return "skip", "", note
 
     # ---------- main entry ----------
     def handle(self, person: Person, message: str, session_id: str | None = None) -> dict:
@@ -316,7 +347,9 @@ class Frime:
         # 2b. FRIME asked for the contact number (FR-70, FR-72, FR-73, FR-75)
         if s.pending_ticket is not None:
             pend = s.pending_ticket
-            kind, number = self._number_answer(text, redacted, not_fixed)
+            kind, number, note = self._number_answer(text, message, redacted, not_fixed)
+            if kind == "number" and redacted:
+                warn = ""         # "Lea / 0917 ...": a contact, not a password
             if kind == "again":
                 return self._reply(s, person, warn + line("ask_contact_again", s.lang), "system")
             s.pending_ticket = None
@@ -325,6 +358,8 @@ class Frime:
                 if kind in ("number", "skip"):
                     if kind == "number":
                         self.tickets.set_contact_number(pend["ticket"], person, number)
+                    if note:
+                        self.tickets.comment(pend["ticket"], person, note)
                     key = "contact_added" if kind == "number" else "contact_skipped"
                     return self._reply(s, person, warn + line(key, s.lang, number=pend["ticket"]),
                                        "system")
@@ -333,9 +368,12 @@ class Frime:
                     self.tickets.comment(pend["ticket"], person,
                                          "Requester says it is working now: " + text[:200])
                     s.issue, s.kb_tried, s.last_kb = [], [], None
+                    s.urgent_ticket = None
                     return self._reply(s, person, warn + line("urgent_fixed", s.lang,
                                                               number=pend["ticket"]), "system")
             elif kind in ("number", "skip"):
+                if note:
+                    s.issue.append(note)
                 t = self._open_ticket(s, person, password_reset=pend["password_reset"],
                                       subject=pend["subject"],
                                       contact_number=number if kind == "number" else None)
@@ -351,6 +389,13 @@ class Frime:
                 s.issue, s.kb_tried, s.last_kb = [], [], None
             # kind == "fixed": fall through to the "fixed" step, which drops the issue.
 
+
+        # 3a. "naayo na" right after an urgent ticket: note it on the ticket (FR-78)
+        if _has(text, FIXED) and not not_fixed and s.urgent_ticket and not s.issue \
+                and not s.last_kb:
+            no, s.urgent_ticket = s.urgent_ticket, None
+            self.tickets.comment(no, person, "Requester says it is working now: " + text[:200])
+            return self._reply(s, person, warn + line("urgent_fixed", s.lang, number=no), "system")
 
         # 3. fixed (but "not fixed", "dili naayo", "wala pa naayo" are not)
         if _has(text, FIXED) and not not_fixed and (s.last_kb or s.issue):
@@ -399,6 +444,7 @@ class Frime:
 
         # 7. an issue: triage, then knowledge base, then model
         s.issue.append(text)
+        s.urgent_ticket = None
         issue_text = " ".join(s.issue)
         tri = triage(self.conn, person, issue_text)
         hits = self.kb.search(text) or self.kb.search(issue_text)
@@ -407,6 +453,7 @@ class Frime:
 
         if tri.priority == "P1":
             t = self._open_ticket(s, person)
+            s.urgent_ticket = t["number"]
             msg = warn + self._ticket_text(s, t, "urgent_opened")
             if strong:
                 art = self.kb.get(best["kb_no"])

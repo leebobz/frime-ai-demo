@@ -777,6 +777,7 @@ _YEAR_DASH_RE = re.compile(r"^(?:19|20)\d{2}-\d{2,5}$")
 
 
 _MOBILE_AT_RE = re.compile(r"(?:\+?63[\s.-]?|0)9\d{2}[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)")
+_NOSPACE_USER_RE = re.compile(r"[A-Za-z][\w.@+-]{1,63}")
 _PHONE_BEFORE_RE = re.compile(
     r"(?:^|[\s:,(])(?:(?:\+?63[\s.-]?|0)9\d{2}[\s.-]?\d{3}[\s.-]?\d{4}"
     r"|\(?0\d{1,3}\)?[\s.-]?\d{3}[\s.-]?\d{4})$")
@@ -887,6 +888,27 @@ def _layer_spans(text: str) -> list[tuple[int, int]]:
                 and not _is_asset(words[k + 1]) and not _SAFE_RE.match(words[k + 1]) \
                 and not _phone_after_slash(text, toks, low, k):
             add(k + 1)
+    # "jdelacruz/Hello123", "SoleaStaff/Staff@2026", "jdelacruz/09171234567": the same
+    # pair with no spaces around the slash (FR-79). URLs, paths ("C:/Users/x",
+    # "x.com/a"), dates, "and/or", "24/7", "1101/0917..." and labels ("PO/2026-001")
+    # stay.
+    for k, (start, _, tok) in enumerate(toks):
+        a0, b0 = _core(tok)
+        core = tok[a0:b0]
+        if core.count("/") != 1 or "://" in tok or core.startswith("/") or core.endswith("/"):
+            continue
+        left, right = core.split("/")
+        if not _NOSPACE_USER_RE.fullmatch(left) or not right:
+            continue
+        if ("." in left and "@" not in left) or left.lower() in _NUMBER_LABELS or \
+                left.lower() in _RECORD_LABELS or (left.isupper() and len(left) <= 4):
+            continue
+        if left[-1:].isdigit() and _MOBILE_AT_RE.fullmatch(right) and left.isdigit():
+            continue
+        if (_shaped(right) or _looks_secret(right) or _MOBILE_AT_RE.fullmatch(right)) and \
+                not _is_asset(right) and not _SAFE_RE.match(right):
+            r0 = start + a0 + len(left) + 1
+            spans.append((r0, r0 + len(right)))
     # "staff@solea.com Hello123": the word right after an email address (FR-46)
     for k in range(len(words) - 1):
         if _EMAIL_RE.fullmatch(words[k]) and (_shaped(words[k + 1]) or _looks_secret(words[k + 1])) \
