@@ -776,6 +776,24 @@ _PLAIN_NOUNS = {"cable", "cables", "lan", "ethernet", "wire", "wired", "usb", "a
 _YEAR_DASH_RE = re.compile(r"^(?:19|20)\d{2}-\d{2,5}$")
 
 
+_MOBILE_AT_RE = re.compile(r"(?:\+?63[\s.-]?|0)9\d{2}[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)")
+_PHONE_LABELS = {"local", "loc", "ext", "extension", "tel", "mobile", "cell", "cp", "phone"}
+
+
+def _phone_after_slash(text: str, toks: list, low: list[str], k: int) -> bool:
+    """ "local 1101 / 0917 123 4567", "0917 123 4567 / local 1101", "local 1101 / 1205":
+    a phone number after the slash is a second number, not a password (FR-74)."""
+    nxt = toks[k + 1][2]
+    if not nxt.lstrip("+(").rstrip(")").replace("-", "").isdigit():
+        return low[k + 1] in _PHONE_LABELS
+    if _MOBILE_AT_RE.match(text, toks[k + 1][0]):
+        return True
+    before = low[max(0, k - 2):k]
+    return (len(before) == 2 and before[0] in _PHONE_LABELS and before[1].isdigit()) or \
+        _MOBILE_AT_RE.search(text[:toks[k][0]].rstrip() + " ") is not None and \
+        text[:toks[k][0]].rstrip()[-1:].isdigit()
+
+
 def _layer_spans(text: str) -> list[tuple[int, int]]:
     """Storage layers that need no password word."""
     toks = [(m.start(), m.end(), m.group()) for m in re.finditer(r"\S+", text)]
@@ -856,7 +874,8 @@ def _layer_spans(text: str) -> list[tuple[int, int]]:
     # "user@x.com / Hello123", "SoleaStaff / Staff@2026": the word after the slash
     for k in range(1, len(toks) - 1):
         if toks[k][2] in ("/", "|") and (_shaped(words[k + 1]) or _looks_secret(words[k + 1])) \
-                and not _is_asset(words[k + 1]) and not _SAFE_RE.match(words[k + 1]):
+                and not _is_asset(words[k + 1]) and not _SAFE_RE.match(words[k + 1]) \
+                and not _phone_after_slash(text, toks, low, k):
             add(k + 1)
     # "staff@solea.com Hello123": the word right after an email address (FR-46)
     for k in range(len(words) - 1):

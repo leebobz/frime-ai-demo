@@ -186,6 +186,21 @@ LINES = {
         "ceb": "Dili na murag phone number. Palihug ihatag ang local o mobile number, pananglitan local 1101 o 0917 123 4567, o tubaga ug \"skip\" para i-open ang ticket nga walay number.",
         "tl": "Mukhang hindi iyan phone number. Pakibigay ang local o mobile number, halimbawa local 1101 o 0917 123 4567, o sumagot ng \"skip\" para buksan ang ticket nang walang number.",
     },
+    "contact_added": {
+        "en": "Thanks, I added the number to {number}. The tech will call you there.",
+        "ceb": "Salamat, gidugang nako ang number sa {number}. Tawagan ka sa tech didto.",
+        "tl": "Salamat, idinagdag ko ang number sa {number}. Tatawagan ka ng tech doon.",
+    },
+    "contact_skipped": {
+        "en": "Okay, {number} stays open without a number. The tech will follow up through the ticket.",
+        "ceb": "Sige, magpabilin nga open ang {number} nga walay number. Mag-follow up ang tech pinaagi sa ticket.",
+        "tl": "Sige, bukas pa rin ang {number} nang walang number. Magfo-follow up ang tech sa ticket.",
+    },
+    "ticket_saved_no_number": {
+        "en": "I saved your earlier request as {number}, without a contact number.",
+        "ceb": "Gi-save nako ang imong nauna nga request isip {number}, walay contact number.",
+        "tl": "Na-save ko ang naunang request mo bilang {number}, walang contact number.",
+    },
     "need_issue": {
         "en": "Tell me the problem in a sentence or two first (what, where, since when), then I can open a ticket.",
         "ceb": "Isulti una ang problema sa usa o duha ka sentence (unsa, asa, sukad kanus-a), dayon maka-open ko ug ticket.",

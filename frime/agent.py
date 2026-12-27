@@ -84,7 +84,48 @@ STATUS_WORDS = {"status", "ticket", "update", "updates", "kumusta", "musta", "ba
 SECRET_WORDS = {"password", "redacted", "pin", "pwd", "passwd", "passcode", "otp"}
 
 
-SKIP_WORDS = {"skip", "none", "wala", "walay", "no number", "n/a", "laktaw"}
+SKIP_WORDS = {"skip", "none", "wala", "walay", "waay", "no", "number", "numero", "n/a", "na",
+              "laktaw", "ayaw", "na lang", "lang", "ra", "na", "please", "pls", "po", "man",
+              "koy", "ko", "ako", "akong", "nako", "need", "kinahanglan", "phone", "contact",
+              "local", "mobile", "cp", "skip lang", "wala koy", "number nako", "ok", "okay", "sa"}
+# A reply counts as "skip" only if it has one of these, and every other word is filler
+# from SKIP_WORDS: "skip", "skip lang", "walay number", "wala koy number", "no number".
+_SKIP_CORE = {"skip", "none", "wala", "walay", "waay", "laktaw", "n/a", "ayaw"}
+_SKIP_PHRASES = {"no number", "no phone", "no contact", "no local"}
+# Words around a number: "my number is 0917 123 4567", "tawagi ko sa local 1101".
+_NUMBER_FILLER = {"my", "number", "is", "ang", "akong", "kay", "ni", "sa", "call", "tawag",
+                  "tawagi", "ko", "me", "at", "on", "numero", "nako", "ug", "phone", "cp",
+                  "contact", "here", "ito", "yung", "po", "lang", "please", "pls", "or", "o",
+                  "and", "local", "loc", "ext", "extension", "tel", "mobile", "cell", "x",
+                  "mao", "kini", "na", "ra", "it's", "its", "use", "gamita", "the", "this"}
+_NUMBER_SPAN_RE = re.compile(
+    r"(?:(?:local|loc|ext|extension|tel|mobile|cell)\.?\s*)?\+?\(?\d[\d\s().,/;-]*\d"
+    r"(?:\s*(?:ext|extension|loc|local|x)\.?\s*\d{1,6})?"
+    r"(?:\s*(?:/|,|;|\bor\b|\bo\b|\bug\b|\band\b)\s*"
+    r"(?:(?:local|loc|ext|extension|tel|mobile|cell)\.?\s*)?\+?\(?\d[\d\s().-]*\d"
+    r"(?:\s*(?:ext|extension|loc|local|x)\.?\s*\d{1,6})?)?", re.IGNORECASE)
+
+
+def _find_number(text: str) -> str:
+    """The contact number in a reply, if the rest is only filler words."""
+    m = _NUMBER_SPAN_RE.search(text)
+    if not m:
+        return ""
+    number = m.group(0).strip(" ,;/")
+    rest = (text[:m.start()] + " " + text[m.end():])
+    if any(fold(w) not in _NUMBER_FILLER for w in raw_tokens(rest)):
+        return ""
+    return number if valid_contact_number(number) else ""
+
+
+def _is_skip(text: str) -> bool:
+    t = fold(text)
+    toks = [w for w in raw_tokens(text)]
+    if not toks or len(toks) > 6:
+        return False
+    if any(p in t for p in _SKIP_PHRASES):
+        return all(fold(w) in SKIP_WORDS for w in toks)
+    return any(fold(w) in _SKIP_CORE for w in toks) and all(fold(w) in SKIP_WORDS for w in toks)
 
 
 @dataclass
@@ -177,6 +218,29 @@ class Frime:
         parts.append(line("kb_followup", lang))
         return "\n\n".join(parts)
 
+    def _number_answer(self, text: str, redacted: bool, not_fixed: bool) -> tuple[str, str]:
+        """What a reply to "Which number should the tech call?" is: ("number", n),
+        ("skip", ""), ("fixed", ""), ("moved_on", "") or ("again", "")."""
+        raw = text.strip().rstrip(".!")
+        if redacted and not is_password_reset(text):
+            return "again", ""          # a password typed here: warn and ask again
+        if not redacted:
+            n = _find_number(raw)
+            if n:
+                return "number", n
+        if _is_skip(raw):
+            return "skip", ""
+        if _has(text, FIXED) and not not_fixed:
+            return "fixed", ""
+        letters = [w for w in raw_tokens(raw) if not any(c.isdigit() for c in w)
+                   and fold(w) not in _NUMBER_FILLER]
+        digits = sum(c.isdigit() for c in raw)
+        if not redacted and digits >= 3 and len(letters) <= 1:
+            return "again", ""          # a number that doesn't look right
+        if redacted or is_password_reset(text) or _has(text, OPEN_TICKET) or len(raw.split()) >= 4:
+            return "moved_on", ""
+        return "again", ""
+
     # ---------- main entry ----------
     def handle(self, person: Person, message: str, session_id: str | None = None) -> dict:
         s = self._session(person, session_id)
@@ -231,28 +295,47 @@ class Frime:
 
         not_fixed = _not_fixed(text)
 
+        # 2b. FRIME asked for the contact number (FR-70, FR-72, FR-73, FR-75)
+        if s.pending_ticket is not None:
+            pend = s.pending_ticket
+            kind, number = self._number_answer(text, redacted, not_fixed)
+            if kind == "again":
+                return self._reply(s, person, warn + line("ask_contact_again", s.lang), "system")
+            s.pending_ticket = None
+            if "ticket" in pend:
+                # The ticket was opened at once (urgent); this only adds the number.
+                if kind in ("number", "skip"):
+                    if kind == "number":
+                        self.tickets.set_contact_number(pend["ticket"], person, number)
+                    key = "contact_added" if kind == "number" else "contact_skipped"
+                    return self._reply(s, person, warn + line(key, s.lang, number=pend["ticket"]),
+                                       "system")
+            elif kind in ("number", "skip"):
+                t = self._open_ticket(s, person, password_reset=pend["password_reset"],
+                                      subject=pend["subject"],
+                                      contact_number=number if kind == "number" else None)
+                msg = (line("reset_policy", s.lang) + "\n\n" if pend["password_reset"] else "") + \
+                    self._ticket_text(s, t)
+                return self._reply(s, person, warn + msg, "ticket", ticket=t)
+            elif kind == "moved_on" and s.issue:
+                # They moved on to something else (a new problem, a reset request): keep
+                # the ticket they asked for, without a number, then answer the new message.
+                t = self._open_ticket(s, person, password_reset=pend["password_reset"],
+                                      subject=pend["subject"])
+                warn += line("ticket_saved_no_number", s.lang, number=t["number"]) + "\n\n"
+                s.issue, s.kb_tried, s.last_kb = [], [], None
+            # kind == "fixed": fall through to the "fixed" step, which drops the issue.
+
+
         # 3. fixed (but "not fixed", "dili naayo", "wala pa naayo" are not)
         if _has(text, FIXED) and not not_fixed and (s.last_kb or s.issue):
             if s.last_kb:
                 self.kb.feedback(s.last_kb, True, person.person_id)
             kb_no = s.last_kb
             s.issue, s.kb_tried, s.last_kb = [], [], None
+            s.pending_ticket = None
             self.audit.log("kb.helpful", person.person_id, person.role, kb_no=kb_no)
             return self._reply(s, person, line("fixed_thanks", s.lang), "system", kb_no=kb_no)
-
-        # 3b. a ticket waits for the contact number (FR-70)
-        if s.pending_ticket is not None:
-            pend = s.pending_ticket
-            number = text.strip().rstrip(".")
-            skip = fold(number) in SKIP_WORDS
-            if not skip and not valid_contact_number(number):
-                return self._reply(s, person, line("ask_contact_again", s.lang), "system")
-            s.pending_ticket = None
-            t = self._open_ticket(s, person, password_reset=pend["password_reset"],
-                                  subject=pend["subject"], contact_number=None if skip else number)
-            msg = (line("reset_policy", s.lang) + "\n\n" if pend["password_reset"] else "") + \
-                self._ticket_text(s, t)
-            return self._reply(s, person, msg, "ticket", ticket=t)
 
         # 4. open ticket (also "not fixed" and the like)
         if _has(text, OPEN_TICKET) or (not_fixed and (s.last_kb or s.issue)):
@@ -304,6 +387,10 @@ class Frime:
                 art = self.kb.get(best["kb_no"])
                 msg += "\n\n" + line("kb_intro", s.lang, kb=art["kb_no"], title=art["title"]) \
                        + "\n" + art["steps"]
+            if not person.contact:
+                # Urgent: the ticket is already open; now ask for the number (FR-72).
+                s.pending_ticket = {"ticket": t["number"]}
+                msg += "\n\n" + line("ask_contact_number", s.lang)
             return self._reply(s, person, msg, "ticket", ticket=t, hits=hits)
 
         if strong:

@@ -235,10 +235,26 @@ class TicketService:
                        internal=internal, secret_redacted=redacted)
         return self.view(t["number"], person)
 
+    def set_contact_number(self, number: str, person: Person, contact_number: str) -> dict:
+        """The requester adds the number after an urgent chat ticket was opened (FR-72)."""
+        t = self._row(number)
+        if t["requester_id"] != person.person_id:
+            raise Denied("You can only add a number to your own tickets.")
+        contact_number = contact_number.strip()
+        if not valid_contact_number(contact_number):
+            raise Denied("The contact number should be a local or mobile number, like "
+                         "local 1101 or 0917 123 4567.")
+        self.conn.execute("UPDATE tickets SET contact_number=? WHERE id=?",
+                          (contact_number[:60], t["id"]))
+        self._event(t["id"], person.person_id, "note", "Contact number added: " + contact_number[:60])
+        self.conn.commit()
+        self.audit.log("ticket.contact_added", person.person_id, person.role, number=t["number"])
+        return self.view(t["number"], person)
+
     def _contact(self, requester: Person, channel: str, name: str | None,
                  number: str | None) -> tuple[str, str]:
-        """Who the tech meets on site. Required on the ticket form; a chat ticket uses
-        the requester and their profile number. A password typed here is hidden like
+        """Who the tech meets on site. The name is required on the ticket form and the
+        number is optional; a chat ticket uses the requester and their profile number. A password typed here is hidden like
         anywhere else, and the number must look like a local or mobile number."""
         from_form = channel == "portal" and (name is not None or number is not None)
         name = (name or "").strip()
@@ -247,9 +263,10 @@ class TicketService:
             # Chat tickets and internal callers: the requester and their profile number.
             name = name or requester.name
             number = number or requester.contact
-        elif not name or not number:
-            raise Denied("Please add the contact person on site: a name and a local or "
-                         "mobile number.")
+        elif not name:
+            # The number is optional, like "skip" in chat (Dy, Dec 27): staff can save
+            # without one. The name is still needed.
+            raise Denied("Please add the contact person on site.")
         name, _ = redact_secrets(name[:80])
         if number:
             if not valid_contact_number(number):
