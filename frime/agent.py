@@ -118,7 +118,25 @@ def _find_number(text: str) -> str:
     return number if valid_contact_number(number) else ""
 
 
+# Whole replies that mean "no number" or "go ahead without one" (FR-78).
+_SKIP_REPLIES = {"no", "nope", "ok", "okay", "k", "sige", "sige lang", "ok lang", "okay lang",
+                 "sige na", "go", "go ahead", "dili na", "di na", "ayaw na", "ayaw lang",
+                 "no need", "not needed", "hindi na", "wag na", "huwag na", "none", "n/a",
+                 "wala", "skip", "pass", "next", "later", "unya na"}
+# Phrases anywhere in a short reply (FR-77): "I don't have a number", "wala koy number".
+_NO_NUMBER_RE = re.compile(
+    r"\b(?:no|don'?t have (?:a |any )?|do not have (?:a |any )?|wala(?:y| koy| ko| akoy| akong| ako)?"
+    r"|walang|wala pa(?:y| koy)?|waay)\s*(?:local |mobile |phone |contact |cp )?"
+    r"(?:number|numero|phone|cp|contact|local)\b")
+
+
 def _is_skip(text: str) -> bool:
+    plain = re.sub(r"[^\w\s'/]", " ", fold(text)).strip()
+    plain = re.sub(r"\s+", " ", plain)
+    if plain in _SKIP_REPLIES:
+        return True
+    if len(plain.split()) <= 8 and _NO_NUMBER_RE.search(plain):
+        return True
     t = fold(text)
     toks = [w for w in raw_tokens(text)]
     if not toks or len(toks) > 6:
@@ -228,8 +246,8 @@ class Frime:
             n = _find_number(raw)
             if n:
                 return "number", n
-        if _is_skip(raw):
-            return "skip", ""
+        if _is_skip(raw) or (_has(text, OPEN_TICKET) and len(raw.split()) <= 4):
+            return "skip", ""           # "open ticket" again: save it without a number (FR-77)
         if _has(text, FIXED) and not not_fixed:
             return "fixed", ""
         letters = [w for w in raw_tokens(raw) if not any(c.isdigit() for c in w)
@@ -310,6 +328,13 @@ class Frime:
                     key = "contact_added" if kind == "number" else "contact_skipped"
                     return self._reply(s, person, warn + line(key, s.lang, number=pend["ticket"]),
                                        "system")
+                if kind == "fixed":
+                    # "naayo na" after an urgent ticket: tell MIS on the ticket (FR-78).
+                    self.tickets.comment(pend["ticket"], person,
+                                         "Requester says it is working now: " + text[:200])
+                    s.issue, s.kb_tried, s.last_kb = [], [], None
+                    return self._reply(s, person, warn + line("urgent_fixed", s.lang,
+                                                              number=pend["ticket"]), "system")
             elif kind in ("number", "skip"):
                 t = self._open_ticket(s, person, password_reset=pend["password_reset"],
                                       subject=pend["subject"],

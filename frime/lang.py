@@ -191,6 +191,11 @@ LINES = {
         "ceb": "Salamat, gidugang nako ang number sa {number}. Tawagan ka sa tech didto.",
         "tl": "Salamat, idinagdag ko ang number sa {number}. Tatawagan ka ng tech doon.",
     },
+    "urgent_fixed": {
+        "en": "Good to hear it's working. I noted that on {number} so MIS can check and close it.",
+        "ceb": "Nindot nga okay na. Gi-note nako sa {number} aron ma-check ug ma-close sa MIS.",
+        "tl": "Mabuti at gumagana na. Inilagay ko sa {number} para ma-check at maisara ng MIS.",
+    },
     "contact_skipped": {
         "en": "Okay, {number} stays open without a number. The tech will follow up through the ticket.",
         "ceb": "Sige, magpabilin nga open ang {number} nga walay number. Mag-follow up ang tech pinaagi sa ticket.",

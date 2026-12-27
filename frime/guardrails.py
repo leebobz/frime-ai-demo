@@ -777,21 +777,25 @@ _YEAR_DASH_RE = re.compile(r"^(?:19|20)\d{2}-\d{2,5}$")
 
 
 _MOBILE_AT_RE = re.compile(r"(?:\+?63[\s.-]?|0)9\d{2}[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)")
+_PHONE_BEFORE_RE = re.compile(
+    r"(?:^|[\s:,(])(?:(?:\+?63[\s.-]?|0)9\d{2}[\s.-]?\d{3}[\s.-]?\d{4}"
+    r"|\(?0\d{1,3}\)?[\s.-]?\d{3}[\s.-]?\d{4})$")
 _PHONE_LABELS = {"local", "loc", "ext", "extension", "tel", "mobile", "cell", "cp", "phone"}
 
 
 def _phone_after_slash(text: str, toks: list, low: list[str], k: int) -> bool:
     """ "local 1101 / 0917 123 4567", "0917 123 4567 / local 1101", "local 1101 / 1205":
-    a phone number after the slash is a second number, not a password (FR-74)."""
+    a second phone number after the slash is not a password (FR-74). Only when what's
+    before the slash is itself a phone number: "jdelacruz / 09171234567" and
+    "admin / 0999 123 4567" are a user name and a password (FR-76)."""
     nxt = toks[k + 1][2]
-    if not nxt.lstrip("+(").rstrip(")").replace("-", "").isdigit():
-        return low[k + 1] in _PHONE_LABELS
-    if _MOBILE_AT_RE.match(text, toks[k + 1][0]):
+    if not (nxt.lstrip("+(").rstrip(")").replace("-", "").isdigit() or low[k + 1] in _PHONE_LABELS):
+        return False
+    before = text[:toks[k][0]].rstrip()
+    if _PHONE_BEFORE_RE.search(before):
         return True
-    before = low[max(0, k - 2):k]
-    return (len(before) == 2 and before[0] in _PHONE_LABELS and before[1].isdigit()) or \
-        _MOBILE_AT_RE.search(text[:toks[k][0]].rstrip() + " ") is not None and \
-        text[:toks[k][0]].rstrip()[-1:].isdigit()
+    prev = low[max(0, k - 2):k]
+    return len(prev) == 2 and prev[0] in _PHONE_LABELS and prev[1].isdigit()
 
 
 def _layer_spans(text: str) -> list[tuple[int, int]]:
@@ -873,6 +877,12 @@ def _layer_spans(text: str) -> list[tuple[int, int]]:
                 break
     # "user@x.com / Hello123", "SoleaStaff / Staff@2026": the word after the slash
     for k in range(1, len(toks) - 1):
+        if toks[k][2] in ("/", "|") and not _phone_after_slash(text, toks, low, k):
+            # "jdela / 0917 123 4567": a phone-shaped password is hidden whole (FR-76)
+            mob = _MOBILE_AT_RE.match(text, toks[k + 1][0])
+            if mob:
+                spans.append((mob.start(), mob.end()))
+                continue
         if toks[k][2] in ("/", "|") and (_shaped(words[k + 1]) or _looks_secret(words[k + 1])) \
                 and not _is_asset(words[k + 1]) and not _SAFE_RE.match(words[k + 1]) \
                 and not _phone_after_slash(text, toks, low, k):
