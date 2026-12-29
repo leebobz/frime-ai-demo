@@ -2,13 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
 <title>FRIME AI · Solea MIS Help Desk</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Crect width=%2232%22 height=%2232%22 rx=%226%22 fill=%22%23c2410c%22/%3E%3Ctext x=%2216%22 y=%2222%22 font-size=%2218%22 text-anchor=%22middle%22 fill=%22white%22 font-family=%22sans-serif%22%3EF%3C/text%3E%3C/svg%3E">
 <style>
 :root{--ink:#1d1d1f;--muted:#6b7280;--line:#e5e7eb;--soft:#f7f7f8;--accent:#c2410c;--accent-soft:#fff3ec;
 --p1:#b91c1c;--p2:#c2410c;--p3:#374151;--p4:#6b7280;--ok:#15803d}
 *{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:#fff;font-size:14px}
 header{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:12px 22px;border-bottom:1px solid var(--line)}
 .brand b{font-size:19px;letter-spacing:.5px}.brand b span{color:var(--accent)}
@@ -59,6 +60,56 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--soft)}
 label.f{display:block;margin:10px 0 4px;font-size:12px;color:var(--muted)}
 .full{width:100%}
 .pwnote{margin:8px 0 0;padding:6px 10px;border-left:3px solid #f59e0b;background:rgba(245,158,11,.08)}
+.tw{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.msg,.steps{overflow-wrap:anywhere}
+.err{color:var(--p1);font-size:12px;margin:4px 0 0}
+[aria-invalid="true"]{border-color:var(--p1);outline:1px solid var(--p1)}
+/* ---- phones and tablets (touch, or a narrow window): FR-95, FR-97, FR-99 ---- */
+@media (max-width:900px),(pointer:coarse){
+  input,select,textarea{font-size:16px}
+  button.b,button.g,nav button{min-height:44px}
+  input:not([type=checkbox]):not([type=radio]),select{min-height:44px}
+  input[type=checkbox]{width:20px;height:20px;margin:0}
+  label.small{display:inline-flex;align-items:center;gap:8px;min-height:44px;font-size:14px}
+  .chips button{font-size:14px;min-height:44px}
+  .small,.tag,.st,.pri,.late,.bot .src,.ev .k,.grid div span,label.f,th{font-size:13px}
+  #chatlog{height:min(430px,55vh);height:min(430px,55dvh)}
+  header .right{flex:1 1 100%;margin-left:0;min-width:0;flex-wrap:wrap;gap:4px 10px}
+  #who{flex:1 1 0;min-width:0;max-width:100%}
+  select{max-width:100%}
+}
+/* ---- phone layout: FR-94, FR-95, FR-96 ---- */
+@media (max-width:640px){
+  body{font-size:15px}
+  header{padding:10px 14px;gap:6px 10px}
+  .brand small{font-size:12px}
+  #backend{width:100%}
+  nav{flex-wrap:nowrap;overflow-x:auto;padding:0 8px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  nav::-webkit-scrollbar{display:none}
+  nav button{white-space:nowrap;padding:12px}
+  main{padding:14px}
+  .cols{gap:14px}.cols>*{min-width:0}
+  #help .cols>div:last-child{order:-1}
+  #help .cols>div:first-child h2{margin-top:8px}
+  .card{padding:12px}
+  td{overflow-wrap:anywhere}
+  .msg{max-width:92%}
+  #chatf{position:sticky;bottom:0;background:#fff;padding:8px 0;margin-top:2px!important;z-index:2}
+  #chatq{min-width:0}
+  table.tix,table.tix tbody{display:block}
+  table.tix tr.hd{display:none}
+  table.tix tr.click{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;padding:10px 0;border-bottom:1px solid var(--line)}
+  table.tix td{border:0;padding:0}
+  table.tix td:nth-child(1){order:1}table.tix td:nth-child(2){order:2}table.tix td:nth-child(5){order:3}
+  table.tix td:nth-child(3){order:4;flex-basis:100%}
+  table.tix td:nth-child(4){order:5}table.tix td:nth-child(6){order:6}table.tix td:nth-child(7){order:7}
+  table.tix td:nth-child(4),table.tix td:nth-child(6),table.tix td:nth-child(7){font-size:13px;color:var(--muted)}
+  table.tix td[data-label]::before{content:attr(data-label) ": "}
+  table.tix td:nth-child(5) .late{display:inline;margin-left:4px}
+  .grid{grid-template-columns:1fr 1fr;gap:8px 12px}
+  .grid div:empty{display:none}
+  #toast{left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));max-width:none}
+}
 </style>
 </head>
 <body>
@@ -107,7 +158,7 @@ window.frimeReady.then(() => document.getElementById("boot").remove())
       <h2>Chat with FRIME AI</h2>
       <div id="chatlog"></div>
       <form id="chatf" class="row" style="margin-top:10px">
-        <input id="chatq" style="flex:1" placeholder="Tell FRIME AI what's wrong (English, Bisaya or Taglish)" autocomplete="off">
+        <input id="chatq" style="flex:1" placeholder="Tell FRIME AI what's wrong (English, Bisaya or Taglish)" autocomplete="off" enterkeyhint="send" aria-label="Message to FRIME AI">
         <button class="b">Send</button>
       </form>
       <p class="small pwnote" role="note"><b>Never type passwords or PINs here.</b> MIS will never ask for them. <span class="muted">Ayaw i-type ang imong password o PIN dinhi.</span></p>
@@ -120,13 +171,13 @@ window.frimeReady.then(() => document.getElementById("boot").remove())
   <h2>Open a ticket</h2>
   <div class="card" style="max-width:640px">
     <p class="small pwnote" role="note"><b>Never type passwords or PINs here.</b> MIS will never ask for them. <span class="muted">Ayaw i-type ang imong password o PIN dinhi.</span></p>
-    <label class="f">What's the problem? (one line)</label><input id="nt_subject" class="full">
+    <label class="f" for="nt_subject">What's the problem? (one line)</label><input id="nt_subject" class="full">
     <label class="f">Details: what happened, since when, any error message</label><textarea id="nt_desc"></textarea>
     <div class="cols" style="gap:12px">
       <div><label class="f">Location (office, outlet, room)</label><input id="nt_loc" class="full"></div>
       <div><label class="f">Asset or printer ID tag (if any)</label><input id="nt_tag" class="full"></div>
-      <div><label class="f">Contact person on site (required)</label><input id="nt_cname" class="full" placeholder="Name of the person the tech should look for"></div>
-      <div><label class="f">Their local or mobile number (so the tech can call; you can leave it blank)</label><input id="nt_cnum" class="full" placeholder="local 1101 or 0917 123 4567"></div>
+      <div><label class="f" for="nt_cname">Contact person on site (required)</label><input id="nt_cname" class="full" required aria-required="true" autocomplete="name" placeholder="Name of the person the tech should look for"></div>
+      <div><label class="f" for="nt_cnum">Their local or mobile number (so the tech can call; you can leave it blank)</label><input id="nt_cnum" class="full" placeholder="local 1101 or 0917 123 4567"></div>
       <div><label class="f">Category (optional, FRIME AI can decide)</label><select id="nt_cat" class="full"></select></div>
       <div><label class="f">Property (optional, default is yours)</label><select id="nt_prop" class="full"></select></div>
     </div>
@@ -189,6 +240,7 @@ function buildNav(){const n=$("#nav");n.innerHTML="";const mis=ME.role!=="staff"
   TABS.filter(t=>!t[2]||mis).forEach(([id,label])=>{const b=document.createElement("button");b.textContent=label;b.dataset.id=id;b.onclick=()=>show(id);n.appendChild(b)});show("help")}
 function show(id){document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id===id));
   document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.id===id));
+  const nv=$("#nav"),ob=nv.querySelector("button.on");if(ob&&nv.scrollWidth>nv.clientWidth){const l=ob.offsetLeft-nv.offsetLeft;if(l<nv.scrollLeft||l+ob.offsetWidth>nv.scrollLeft+nv.clientWidth)nv.scrollLeft=l-16}
   ({mine:loadMine,queue:loadQueue,kbadmin:loadKB,dash:loadDash,audit:loadAudit}[id]||(()=>{}))()}
 
 /* ---------- search ---------- */
@@ -208,28 +260,35 @@ async function openArticle(no){const a=await run(()=>api("/api/kb/"+no));if(!a)r
     $("#nt_subject").value=$("#kbq").value;$("#nt_desc").value=`Tried ${a.kb_no} (${a.title}); still not fixed.`;show("newt")})}
 
 /* ---------- chat ---------- */
-function bubble(cls,text,src){const d=document.createElement("div");d.className="msg "+cls;d.innerHTML=esc(text)+(src?`<span class="src">${esc(src)}</span>`:"");$("#chatlog").appendChild(d);d.scrollIntoView({block:"end"})}
+function bubble(cls,text,src){const d=document.createElement("div");d.className="msg "+cls;d.innerHTML=esc(text)+(src?`<span class="src">${esc(src)}</span>`:"");const log=$("#chatlog");log.appendChild(d);log.scrollTop=log.scrollHeight}
 const SRC={kb:"Answered from an MIS-approved article (no AI call)",model:"AI answer, not yet checked by MIS · logged as a knowledge gap",model_error:"AI unavailable · logged as a knowledge gap",ticket:"Ticket opened",tickets:"From your tickets",system:"FRIME AI"};
 async function sendChat(t){bubble("me",t);const r=await run(()=>api("/api/chat",{body:{message:t,session_id:SESSION}}));if(!r)return;
   SESSION=r.session_id;let src=SRC[r.source]||r.source;if(r.kb_no&&r.source==="kb")src+=` · ${r.kb_no} · match ${Math.round((r.strength||0)*100)}%`;bubble("bot",r.reply,src)}
+$("#chatq").addEventListener("focus",()=>{if(PHONE())setTimeout(()=>$("#chatf").scrollIntoView({block:"end"}),300)});
 $("#chatf").onsubmit=e=>{e.preventDefault();const t=$("#chatq").value.trim();if(t){$("#chatq").value="";sendChat(t)}};
 SAMPLES.forEach(q=>{const b=document.createElement("button");b.className="g";b.textContent=q;b.onclick=()=>sendChat(q);$("#chips").appendChild(b)});
 
 /* ---------- new ticket ---------- */
-function fillContact(){$("#nt_cname").value=ME?ME.name:"";$("#nt_cnum").value=ME&&ME.contact?ME.contact:""}
-$("#nt_go").onclick=()=>run(async()=>{const t=await api("/api/tickets",{body:{subject:$("#nt_subject").value,description:$("#nt_desc").value,
+function fillContact(){if(typeof ntClear==="function")ntClear();$("#nt_cname").value=ME?ME.name:"";$("#nt_cnum").value=ME&&ME.contact?ME.contact:""}
+const NT_FIELDS=[[/contact person/i,"#nt_cname"],[/contact number/i,"#nt_cnum"],[/describe the problem/i,"#nt_subject"]];
+function ntClear(){document.querySelectorAll("#newt [aria-invalid]").forEach(e=>{e.removeAttribute("aria-invalid");e.removeAttribute("aria-describedby")});document.querySelectorAll("#newt .err").forEach(e=>e.remove())}
+function ntMark(msg){const f=NT_FIELDS.find(([re])=>re.test(msg));if(!f)return;const el=$(f[1]);
+  el.setAttribute("aria-invalid","true");const p=document.createElement("p");p.className="err";p.id=el.id+"_err";p.setAttribute("role","alert");p.textContent=msg;
+  el.setAttribute("aria-describedby",p.id);el.after(p);el.focus({preventScroll:true});el.scrollIntoView({block:"center"})}
+["#nt_subject","#nt_desc","#nt_cname","#nt_cnum"].forEach(s=>$(s).addEventListener("input",()=>{const e=$(s);if(e.getAttribute("aria-invalid")){e.removeAttribute("aria-invalid");e.removeAttribute("aria-describedby");const p=$(s+"_err");if(p)p.remove()}}));
+$("#nt_go").onclick=()=>run(async()=>{ntClear();const t=await api("/api/tickets",{body:{subject:$("#nt_subject").value,description:$("#nt_desc").value,
   location:$("#nt_loc").value,asset_tag:$("#nt_tag").value,category:$("#nt_cat").value,property:$("#nt_prop").value,
-  contact_name:$("#nt_cname").value,contact_number:$("#nt_cnum").value}});
+  contact_name:$("#nt_cname").value,contact_number:$("#nt_cnum").value}}).catch(e=>{ntMark(e.message);throw e});
   ["#nt_subject","#nt_desc","#nt_loc","#nt_tag"].forEach(s=>$(s).value="");fillContact();
   toast(`Ticket ${t.number} opened (${t.priority_name}). Assigned to ${t.assignee_name}.`);show("mine");showTicket(t.number,"#minedetail")});
 
 /* ---------- lists ---------- */
 function ticketTable(list,target,detail){
   if(!list.length){$(target).innerHTML=`<p class="muted">No tickets.</p>`;return}
-  $(target).innerHTML=`<table><tr><th>Ticket</th><th>Priority</th><th>Subject</th><th>Property</th><th>Status</th><th>With</th><th>Opened</th></tr>`+
+  $(target).innerHTML=`<table class="tix"><tr class="hd"><th>Ticket</th><th>Priority</th><th>Subject</th><th>Property</th><th>Status</th><th>With</th><th>Opened</th></tr>`+
   list.map(t=>`<tr class="click" data-no="${esc(t.number)}"><td><b>${esc(t.number)}</b></td><td>${pri(t.priority)}</td><td>${esc(t.subject)}<br><span class="muted small">${esc(catName(t.category))}</span></td>
-  <td>${esc(t.property)}</td><td>${st(t.status)} ${t.attend_overdue?'<div class="late">not attended, past SLA</div>':""}${!t.attend_overdue&&t.resolve_overdue?'<div class="late">past resolve SLA</div>':""}</td>
-  <td>${esc(t.assignee_name)}</td><td>${fmt(t.created_at)}</td></tr>`).join("")+`</table>`;
+  <td data-label="Property">${esc(t.property)}</td><td>${st(t.status)} ${t.attend_overdue?'<div class="late">not attended, past SLA</div>':""}${!t.attend_overdue&&t.resolve_overdue?'<div class="late">past resolve SLA</div>':""}</td>
+  <td data-label="With">${esc(t.assignee_name)}</td><td data-label="Opened">${fmt(t.created_at)}</td></tr>`).join("")+`</table>`;
   document.querySelectorAll(target+" tr.click").forEach(r=>r.onclick=()=>showTicket(r.dataset.no,detail))}
 async function loadMine(){const l=await run(()=>api("/api/tickets/mine"));if(l)ticketTable(l,"#minelist","#minedetail")}
 async function loadQueue(){const p=new URLSearchParams({status:$("#qstatus").value,property:$("#qprop").value,assigned:$("#qmine").checked?ME.person_id:""});
@@ -237,7 +296,9 @@ async function loadQueue(){const p=new URLSearchParams({status:$("#qstatus").val
 $("#qgo").onclick=loadQueue;$("#qstatus").onchange=loadQueue;$("#qprop").onchange=loadQueue;$("#qmine").onchange=loadQueue;
 
 /* ---------- ticket detail ---------- */
-async function showTicket(no,target){const t=await run(()=>api("/api/tickets/"+no));if(!t)return;renderTicket(t,target)}
+const PHONE=()=>window.matchMedia&&matchMedia("(max-width:640px)").matches;
+async function showTicket(no,target){const t=await run(()=>api("/api/tickets/"+no));if(!t)return;renderTicket(t,target);
+  if(PHONE())$(target).scrollIntoView({block:"start"})}
 function renderTicket(t,target){const mis=ME.role!=="staff";const open=["open","in_progress","waiting"].includes(t.status);
   const ev=t.events.map(e=>`<div class="ev ${e.internal?"int":""}"><span class="k">${fmt(e.ts)} · ${esc(e.kind.replace("_"," "))}${e.internal?" · internal (MIS only)":""}</span><br><b>${esc(e.actor)}</b> ${esc(e.body)}</div>`).join("");
   let actions="";
@@ -295,16 +356,16 @@ async function loadKB(){const [p,g,a]=await Promise.all([api("/api/kb?status=pen
    <button class="g gd">Submit for approval</button></details></div>`).join(""):`<p class="muted">No open gaps.</p>`;
   document.querySelectorAll("#gaps .card").forEach(c=>{const b=c.querySelector(".gd");b.onclick=()=>run(async()=>{
     const r=await api(`/api/gaps/${c.dataset.id}/draft`,{body:{title:c.querySelector(".gt").value,steps:c.querySelector(".gs").value,category:c.querySelector(".gc").value}});toast(`${r.kb_no} waiting for another MIS approver.`);loadKB()})});
-  $("#approved").innerHTML=`<table><tr><th>No.</th><th>Title</th><th>Category</th><th>Views</th><th>Helpful</th><th>Source</th></tr>`+a.map(k=>`<tr><td>${esc(k.kb_no)}</td><td>${esc(k.title)}</td><td>${esc(catName(k.category))}</td><td>${k.views}</td><td>${k.helpful} / ${k.helpful+k.not_helpful}</td><td>${esc(k.source)}${k.source_ticket?" · "+esc(k.source_ticket):""}</td></tr>`).join("")+`</table>`}
+  $("#approved").innerHTML=`<div class="tw"><table><tr><th>No.</th><th>Title</th><th>Category</th><th>Views</th><th>Helpful</th><th>Source</th></tr>`+a.map(k=>`<tr><td>${esc(k.kb_no)}</td><td>${esc(k.title)}</td><td>${esc(catName(k.category))}</td><td>${k.views}</td><td>${k.helpful} / ${k.helpful+k.not_helpful}</td><td>${esc(k.source)}${k.source_ticket?" · "+esc(k.source_ticket):""}</td></tr>`).join("")+`</table></div>`}
 
 /* ---------- dashboard / audit ---------- */
 async function loadDash(){const d=await run(()=>api("/api/dashboard"));if(!d)return;const P=["P1","P2","P3","P4"];
   const tile=(v,l)=>`<div class="tile"><b>${v??"—"}</b><span>${esc(l)}</span></div>`;
   $("#dashbody").innerHTML=`<div class="tiles">${tile(d.open_total,"Active tickets")}${tile(d.attend_overdue.length,"Not attended, past SLA")}${tile(d.avg_minutes_to_attend,"Avg minutes to first attend")}${tile(d.attended_within_sla_pct!=null?d.attended_within_sla_pct+"%":null,"Attended within SLA")}${tile(d.answers.kb_share_pct!=null?d.answers.kb_share_pct+"%":null,`Chat answers from KB (${d.answers.kb} KB / ${d.answers.model} AI)`)}${tile(d.pending_kb,"Fixes waiting for approval")}${tile(d.open_gaps,"Open knowledge gaps")}</div>
-  <h3>Active tickets by property and priority</h3><table><tr><th>Property</th>${P.map(p=>`<th>${pri(p)}</th>`).join("")}<th>Total</th></tr>${Object.entries(d.open_by_property).map(([k,r])=>`<tr><td>${esc(d.properties[k]||k)}</td>${P.map(p=>`<td>${r[p]||""}</td>`).join("")}<td><b>${P.reduce((s,p)=>s+r[p],0)}</b></td></tr>`).join("")}</table>
-  ${d.attend_overdue.length?`<h3>Not attended, past SLA</h3><table>${d.attend_overdue.map(t=>`<tr><td><b>${esc(t.number)}</b></td><td>${pri(t.priority)}</td><td>${esc(t.property)}</td><td>${esc(t.subject)}</td></tr>`).join("")}</table>`:""}`}
+  <h3>Active tickets by property and priority</h3><div class="tw"><table><tr><th>Property</th>${P.map(p=>`<th>${pri(p)}</th>`).join("")}<th>Total</th></tr>${Object.entries(d.open_by_property).map(([k,r])=>`<tr><td>${esc(d.properties[k]||k)}</td>${P.map(p=>`<td>${r[p]||""}</td>`).join("")}<td><b>${P.reduce((s,p)=>s+r[p],0)}</b></td></tr>`).join("")}</table></div>
+  ${d.attend_overdue.length?`<h3>Not attended, past SLA</h3><div class="tw"><table>${d.attend_overdue.map(t=>`<tr><td><b>${esc(t.number)}</b></td><td>${pri(t.priority)}</td><td>${esc(t.property)}</td><td>${esc(t.subject)}</td></tr>`).join("")}</table></div>`:""}`}
 async function loadAudit(){const a=await run(()=>api("/api/audit?n=80"));if(!a)return;
-  $("#auditbody").innerHTML=`<table><tr><th>Time</th><th>Who</th><th>Event</th><th>Detail</th></tr>${a.map(e=>`<tr><td class="small">${fmt(e.ts)}</td><td>${esc(e.actor_id||"system")}</td><td><b>${esc(e.event)}</b></td><td class="small muted">${esc(JSON.stringify(e.detail))}</td></tr>`).join("")}</table>`}
+  $("#auditbody").innerHTML=`<div class="tw"><table><tr><th>Time</th><th>Who</th><th>Event</th><th>Detail</th></tr>${a.map(e=>`<tr><td class="small">${fmt(e.ts)}</td><td>${esc(e.actor_id||"system")}</td><td><b>${esc(e.event)}</b></td><td class="small muted">${esc(JSON.stringify(e.detail))}</td></tr>`).join("")}</table></div>`}
 
 /* ---------- start ---------- */
 (async()=>{META=await api("/api/meta");$("#backend").textContent="model: "+META.backend;
