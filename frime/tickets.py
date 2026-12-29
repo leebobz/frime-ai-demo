@@ -1,4 +1,4 @@
-"""Tickets: staff file them, FRIME AI triages and routes them, MIS works them.
+"""Tickets: staff file them, SoDesk triages and routes them, MIS works them.
 
 Every change writes a ticket_event, so each ticket carries its full history:
 who opened it, how it was triaged, who it went to, when it was first attended,
@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 from typing import Callable
 
 from .audit import AuditLog
+from .config import PRODUCT_NAME
 from .guardrails import IDENTITY_METHODS, is_password_reset, redact_secrets
 from .kb import KnowledgeBase
 from .roster import Denied, NotFound, Person, Roster
@@ -104,8 +105,8 @@ class TicketService:
     def _name(self, person_id: str | None) -> str:
         if not person_id:
             return "MIS (unassigned)"
-        if person_id == "FRIME":
-            return "FRIME AI"
+        if person_id == "FRIME":           # the system's own actor id (kept in old data)
+            return PRODUCT_NAME
         try:
             return self.roster.get(person_id).name
         except NotFound:
@@ -157,7 +158,7 @@ class TicketService:
         self._event(tid, "FRIME", "assigned", route_reason, to=assignee)
         if tri.identity_required:
             self._event(tid, "FRIME", "note",
-                        "Identity check required before any reset. FRIME AI does not reset passwords.")
+                        f"Identity check required before any reset. {PRODUCT_NAME} does not reset passwords.")
         if tri.priority == "P1" or assignee is None:
             # Escalate to the site's area head (Bohol: Giovanni, Mactan and Cebu:
             # Manuel, the other BW Group sites: Dy). A P1 also alerts the MIS Head.
@@ -417,7 +418,7 @@ class TicketService:
             raise Denied(f"{t['number']} is already {t['status']}.")
         resolution, _ = redact_secrets(resolution.strip())
         if not resolution:
-            raise Denied("Write what fixed it, so FRIME AI can learn from it.")
+            raise Denied(f"Write what fixed it, so {PRODUCT_NAME} can learn from it.")
         if t["identity_required"] and not t["identity_verified_by"]:
             raise Denied("Verify the person's identity first (password or account reset).")
         if propose_kb and t["identity_required"]:

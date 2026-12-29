@@ -1,4 +1,4 @@
-"""FRIME AI's chat: tier-1 help desk and triage.
+"""SoDesk's chat: tier-1 help desk and triage.
 
 Order of work for every message, all in code:
   1. Guardrails: redact any password, refuse to reset anything.
@@ -21,10 +21,12 @@ from datetime import datetime
 from typing import Callable
 
 from .audit import AuditLog
+from .config import PRODUCT_NAME
 from .guardrails import (nospace_pair_hit, is_password_reset, mask_codes, mentions_secret,
                          password_help_question, redact_secrets)
 from .kb import KnowledgeBase
 from .lang import concepts, detect, fold, line, raw_tokens
+from .manuals import ManualStore
 from .model import FallbackRequest, ModelAdapter, ModelError
 from .roster import Denied, NotFound, Person
 from .tickets import TicketService, valid_contact_number
@@ -73,6 +75,11 @@ def _negates_fix(pattern: re.Pattern, folded: str) -> bool:
 
 _NOT_FIXED_RE = _negated(FIXED_WORDS)
 _NOT_WORKING_RE = _negated(FIXED_WORDS + WORK_WORDS)
+# "Ask AI" after a KB answer that didn't help: skip the KB and ask the model, with
+# the article and the matching manual pages as context (FR-KB-05).
+ASK_AI = ("ask ai", "ask the ai", "try ai", "try the ai", "ai na lang", "ai nalang",
+          "pangutan-a ang ai", "pangutana ang ai", "itanong sa ai", "tanong sa ai",
+          "ask frime ai")
 GREETINGS = {"hi", "hello", "hey", "maayong", "buntag", "hapon", "gabii", "good", "morning",
              "afternoon", "evening", "frime", "ai", "kumusta", "musta", "po", "magandang",
              "umaga", "tanghali"}
@@ -177,7 +184,7 @@ class Session:
     # A ticket waiting for the contact number (FR-70): its arguments, kept until the
     # person sends a number or "skip".
     pending_ticket: dict | None = None
-    # The urgent ticket FRIME just opened, so "naayo na" can be noted on it (FR-78).
+    # The urgent ticket SoDesk just opened, so "naayo na" can be noted on it (FR-78).
     urgent_ticket: str | None = None
 
 
@@ -195,7 +202,12 @@ def _has(text: str, phrases) -> bool:
 class Frime:
     def __init__(self, conn: sqlite3.Connection, kb: KnowledgeBase, tickets: TicketService,
                  model: ModelAdapter, audit: AuditLog, clock: Callable[[], datetime],
-                 kb_threshold: float = 0.55):
+                 kb_threshold: float = 0.55, manuals: ManualStore | None = None,
+                 snippet_budget: int = 1800, snippet_chars: int = 600, snippet_count: int = 4):
+        self.manuals = manuals
+        self.snippet_budget = snippet_budget
+        self.snippet_chars = snippet_chars
+        self.snippet_count = snippet_count
         self.conn = conn
         self.kb = kb
         self.tickets = tickets
@@ -221,7 +233,7 @@ class Frime:
             (s.session_id, self.clock().isoformat(), s.person_id, speaker, text, source, kb_no,
              ticket_no, s.lang))
         self.conn.commit()
-        s.history.append({"speaker": "employee" if speaker == "user" else "FRIME AI", "text": text})
+        s.history.append({"speaker": "employee" if speaker == "user" else PRODUCT_NAME, "text": text})
 
     def _reply(self, s: Session, person: Person, text: str, source: str, **extra) -> dict:
         self._log(s, "frime", text, source, extra.get("kb_no"),
@@ -250,12 +262,87 @@ class Frime:
                     category=t["category"], assignee=t["assignee_name"])
 
     @staticmethod
-    def _article_text(art: dict, lang: str) -> str:
+    def _article_text(art: dict, lang: str, manuals: list[dict] | None = None) -> str:
         parts = [line("kb_intro", lang, kb=art["kb_no"], title=art["title"]), art["steps"]]
         if art["escalate"]:
             parts.append(art["escalate"])
-        parts.append(line("kb_followup", lang))
-        return "\n\n".join(parts)
+        if manuals:
+            parts.append(line("kb_manual", lang, manuals="; ".join(
+                f"{m['man_no']} {m['title']}" for m in manuals)))
+        parts.append(line("kb_followup", lang) + "\n" + line("kb_ask_ai", lang))
+        # Article text was filtered when it was saved; filter again on the way out.
+        return redact_secrets("\n\n".join(parts))[0]
+
+    def _snippets(self, question: str, property_code: str | None, hits: list[dict],
+                  article: dict | None = None) -> list[dict]:
+        """A few short excerpts for the model, inside a fixed character budget:
+        the article the person already tried (on "ask AI"), the closest partial
+        article match, then the best manual chunks. Never a whole manual."""
+        budget, out = self.snippet_budget, []
+
+        def add_article(a: dict) -> None:
+            nonlocal budget
+            text = redact_secrets(a["steps"])[0]
+            room = min(self.snippet_chars, budget)
+            if room <= 40:
+                return
+            if len(text) > room:
+                text = text[:room - 1].rstrip() + "…"
+            budget -= len(text)
+            out.append({"source": a["kb_no"], "title": a["title"], "text": text})
+
+        if article is not None:
+            add_article(article)
+        near = [h for h in hits if h["strength"] >= 0.35
+                and (article is None or h["kb_no"] != article["kb_no"])]
+        if near and len(out) < self.snippet_count:
+            add_article(self.kb.get(near[0]["kb_no"]))
+        if self.manuals is not None and len(out) < self.snippet_count and budget > 40:
+            models = [h.get("model", "") for h in hits[:3]] + ([article.get("model", "")]
+                                                              if article else [])
+            out += self.manuals.snippets(question, property_code, models,
+                                         count=self.snippet_count - len(out),
+                                         chars=self.snippet_chars, budget=budget)
+        return out
+
+    def _model_fallback(self, s: Session, person: Person, text: str, tri, hits: list[dict],
+                        warn: str, article: dict | None = None) -> dict:
+        """KB miss (or "ask AI"): model answer, clearly marked, logged as a gap."""
+        best = hits[0] if hits else None
+        snippets = self._snippets(text, tri.property, hits, article)
+        req = FallbackRequest(question=mask_codes(text), lang=s.lang, category=tri.category,
+                              near_misses=hits[:3],
+                              history=[h | {"text": mask_codes(h["text"])} for h in s.history[:-1]],
+                              snippets=snippets)
+        self.audit.log("model.context", person.person_id, person.role, session=s.session_id,
+                       snippets=[sn["source"] for sn in snippets],
+                       snippet_chars=sum(len(sn["text"]) for sn in snippets))
+        try:
+            answer = self.model.answer(req)
+            source = "model"
+            note = line("ai_note", s.lang)
+            body = f"{answer}\n\n{note}"
+        except ModelError as exc:
+            answer, source = None, "model_error"
+            self.audit.log("model.error", person.person_id, person.role, error=str(exc))
+            body = line("offer_ticket", s.lang)
+            manual = [sn for sn in snippets if sn.get("man_no")]
+            if manual:
+                # The model is down, but the manual may still help.
+                sn = manual[0]
+                body = (f"From the manual ({sn['source']}, {sn['title']}), not checked by MIS:"
+                        f"\n{sn['text']}\n\n" + body)
+        gap_id = self.kb.log_gap(text, tri.category, answer)
+        s.last_kb = None
+        if source == "model" and "open ticket" not in body.lower():
+            body += "\n" + line("offer_ticket", s.lang)
+        manuals = [{"man_no": sn["man_no"], "title": sn["title"], "model": sn["model"]}
+                   for sn in snippets if sn.get("man_no")]
+        manuals = list({m["man_no"]: m for m in manuals}.values())
+        return self._reply(s, person, warn + body, source, hits=hits,
+                           gap_id=gap_id, category=tri.category, priority=tri.priority,
+                           strength=best["strength"] if best else 0.0, manuals=manuals,
+                           snippets=[sn["source"] for sn in snippets])
 
     def _number_answer(self, text: str, message: str, redacted: bool,
                        not_fixed: bool) -> tuple[str, str, str]:
@@ -304,7 +391,8 @@ class Frime:
         return "skip", "", note
 
     # ---------- main entry ----------
-    def handle(self, person: Person, message: str, session_id: str | None = None) -> dict:
+    def handle(self, person: Person, message: str, session_id: str | None = None,
+               ask_ai: bool = False) -> dict:
         s = self._session(person, session_id)
         text, redacted = redact_secrets(message.strip())
         toks = raw_tokens(text)
@@ -360,7 +448,7 @@ class Frime:
 
         not_fixed = _not_fixed(text)
 
-        # 2b. FRIME asked for the contact number (FR-70, FR-72, FR-73, FR-75)
+        # 2b. SoDesk asked for the contact number (FR-70, FR-72, FR-73, FR-75)
         if s.pending_ticket is not None:
             pend = s.pending_ticket
             kind, number, note = self._number_answer(text, message, redacted, not_fixed)
@@ -423,6 +511,27 @@ class Frime:
             self.audit.log("kb.helpful", person.person_id, person.role, kb_no=kb_no)
             return self._reply(s, person, line("fixed_thanks", s.lang), "system", kb_no=kb_no)
 
+        # 3c. "ask AI": the KB answer didn't help; ask the model with the article and
+        # manual excerpts as context (FR-KB-05).
+        if ask_ai or _has(text, ASK_AI):
+            if not s.issue:
+                return self._reply(s, person, warn + line("ask_ai_need_issue", s.lang), "system")
+            article = None
+            if s.last_kb:
+                self.kb.feedback(s.last_kb, False, person.person_id)
+                article = self.kb.get(s.last_kb)
+            issue_text = " ".join(s.issue)
+            tri = triage(self.conn, person, issue_text)
+            # Same backstop as a KB miss: an issue that had a password in it (now
+            # "[redacted]") or that names one never goes to the model.
+            if redacted or "[redacted]" in issue_text.lower() or (
+                    mentions_secret(issue_text) and not password_help_question(issue_text)):
+                self.audit.log("model.skipped", person.person_id, person.role,
+                               reason="secret_mentioned")
+                return self._reply(s, person, warn + line("password_no_ai", s.lang), "system")
+            hits = self.kb.search(issue_text, property=tri.property)
+            return self._model_fallback(s, person, issue_text, tri, hits, warn, article)
+
         # 4. open ticket (also "not fixed" and the like)
         if _has(text, OPEN_TICKET) or (not_fixed and (s.last_kb or s.issue)):
             extra = [w for w in concepts(text) if w not in {"open", "ticket", "create", "file"}]
@@ -440,7 +549,7 @@ class Frime:
             t = self._open_ticket(s, person, password_reset=reset)
             return self._reply(s, person, warn + self._ticket_text(s, t), "ticket", ticket=t)
 
-        # 5. password or account reset: never done by FRIME AI
+        # 5. password or account reset: never done by SoDesk
         if is_password_reset(text):
             s.issue.append(text)
             if not person.contact:
@@ -463,7 +572,8 @@ class Frime:
         s.urgent_ticket = None
         issue_text = " ".join(s.issue)
         tri = triage(self.conn, person, issue_text)
-        hits = self.kb.search(text) or self.kb.search(issue_text)
+        hits = (self.kb.search(text, property=tri.property)
+                or self.kb.search(issue_text, property=tri.property))
         best = hits[0] if hits else None
         strong = best is not None and best["strength"] >= self.kb_threshold
 
@@ -487,9 +597,11 @@ class Frime:
             s.last_kb = art["kb_no"]
             if art["kb_no"] not in s.kb_tried:
                 s.kb_tried.append(art["kb_no"])
-            return self._reply(s, person, warn + self._article_text(art, s.lang), "kb",
+            manuals = (self.manuals.for_text(issue_text, tri.property, [art.get("model", "")])
+                       if self.manuals is not None else [])
+            return self._reply(s, person, warn + self._article_text(art, s.lang, manuals), "kb",
                                kb_no=art["kb_no"], strength=best["strength"], hits=hits,
-                               category=tri.category, priority=tri.priority)
+                               category=tri.category, priority=tri.priority, manuals=manuals)
 
         # Backstop: a message that names a password, PIN, code, key or login, or that
         # the filter had to change, never reaches the model, in case the filter missed part of
@@ -511,22 +623,4 @@ class Frime:
                                priority=tri.priority)
 
         # KB miss: model fallback, clearly marked, and logged as a gap for MIS.
-        req = FallbackRequest(question=mask_codes(text), lang=s.lang, category=tri.category,
-                              near_misses=hits[:3],
-                              history=[h | {"text": mask_codes(h["text"])} for h in s.history[:-1]])
-        try:
-            answer = self.model.answer(req)
-            source = "model"
-            note = line("ai_note", s.lang)
-            body = f"{answer}\n\n{note}"
-        except ModelError as exc:
-            answer, source = None, "model_error"
-            self.audit.log("model.error", person.person_id, person.role, error=str(exc))
-            body = line("offer_ticket", s.lang)
-        gap_id = self.kb.log_gap(text, tri.category, answer)
-        s.last_kb = None
-        if source == "model" and "open ticket" not in body.lower():
-            body += "\n" + line("offer_ticket", s.lang)
-        return self._reply(s, person, warn + body, source, hits=hits, gap_id=gap_id,
-                           category=tri.category, priority=tri.priority,
-                           strength=best["strength"] if best else 0.0)
+        return self._model_fallback(s, person, text, tri, hits, warn)

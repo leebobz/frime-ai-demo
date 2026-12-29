@@ -2,10 +2,10 @@
 
 * Secrets: a password typed into chat is redacted before anything is stored,
   logged or sent to the model, and the user is told not to share it.
-* Password resets: FRIME AI never resets anything. It opens a ticket flagged
+* Password resets: SoDesk never resets anything. It opens a ticket flagged
   for identity verification, and the ticket cannot be resolved until an MIS tech
   records how they verified the person (see tickets.resolve).
-* No system actions: FRIME AI has no tools that touch Solea systems. It can only
+* No system actions: SoDesk has no tools that touch Solea systems. It can only
   read its own knowledge base and write to its own ticket database.
 """
 
@@ -847,7 +847,7 @@ _CODE_LABELS = {"error", "err", "code", "ip", "ora"}
 
 
 def nospace_pair_hit(text: str) -> bool:
-    """Did a no-space pair ("jdela/Hello123") trip the filter? FRIME then adds a hint
+    """Did a no-space pair ("jdela/Hello123") trip the filter? SoDesk then adds a hint
     to put spaces around the slash if it wasn't a password."""
     for tok in text.split():
         a0, b0 = _core(tok)
@@ -920,7 +920,7 @@ def _nospace_pair_secret(left: str, right: str, sep: str) -> bool:
 def _spaced_items(left: str, right: str) -> bool:
     """ "Port1 / port2", "CAM01 / CAM02", "Windows10 / Windows11", "Teams / Outlook2021",
     "PO / 2026-001": with spaces around the slash these read as two items, which is
-    what FRIME's hint tells people to type. A shared word counts as two items only
+    what SoDesk's hint tells people to type. A shared word counts as two items only
     when both numbers have the same digit count, so "ap01 / ap2026", "opera01 /
     opera2026" and "unit1 / unit2026" are passwords (FR-87, FR-90)."""
     if re.search(r"[^\w.-]", right) or not any(c.isdigit() for c in right):

@@ -1,4 +1,4 @@
-"""FRIME AI's own database (SQLite for the prototype).
+"""SoDesk's own database (SQLite for the prototype).
 
 Production: the same tables on PostgreSQL, with the pgvector extension adding an
 embedding column to kb_articles for semantic search (see README).
@@ -32,7 +32,25 @@ CREATE TABLE IF NOT EXISTS kb_articles (
   created_by TEXT, created_at TEXT NOT NULL, reviewed_by TEXT, reviewed_at TEXT,
   review_note TEXT, edited_by TEXT NOT NULL DEFAULT '', edited_at TEXT,
   views INTEGER NOT NULL DEFAULT 0,
-  helpful INTEGER NOT NULL DEFAULT 0, not_helpful INTEGER NOT NULL DEFAULT 0);
+  helpful INTEGER NOT NULL DEFAULT 0, not_helpful INTEGER NOT NULL DEFAULT 0,
+  tags TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
+  property TEXT NOT NULL DEFAULT '', department TEXT NOT NULL DEFAULT 'MIS',
+  replaces TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS kb_packs (
+  name TEXT PRIMARY KEY, applied_at TEXT NOT NULL, status TEXT NOT NULL,
+  added TEXT NOT NULL DEFAULT '[]', retired TEXT NOT NULL DEFAULT '[]');
+CREATE TABLE IF NOT EXISTS kb_manuals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, man_no TEXT UNIQUE,
+  title TEXT NOT NULL, model TEXT NOT NULL DEFAULT '', property TEXT NOT NULL DEFAULT '',
+  tags TEXT NOT NULL DEFAULT '', department TEXT NOT NULL DEFAULT 'MIS',
+  filename TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL,
+  content BLOB NOT NULL, pages INTEGER, reader TEXT NOT NULL DEFAULT '',
+  text_chars INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','retired')),
+  uploaded_by TEXT NOT NULL, uploaded_at TEXT NOT NULL, retired_by TEXT, retired_at TEXT);
+CREATE TABLE IF NOT EXISTS kb_chunks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, manual_id INTEGER NOT NULL REFERENCES kb_manuals(id),
+  seq INTEGER NOT NULL, page INTEGER, text TEXT NOT NULL, terms TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS tickets (
   id INTEGER PRIMARY KEY AUTOINCREMENT, number TEXT UNIQUE NOT NULL,
   requester_id TEXT NOT NULL, property TEXT NOT NULL, dept TEXT NOT NULL,
@@ -65,6 +83,7 @@ CREATE TABLE IF NOT EXISTS audit (
   event TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}');
 CREATE INDEX IF NOT EXISTS ix_tickets_status ON tickets(status);
 CREATE INDEX IF NOT EXISTS ix_events_ticket ON ticket_events(ticket_id);
+CREATE INDEX IF NOT EXISTS ix_chunks_manual ON kb_chunks(manual_id);
 """
 
 
@@ -86,6 +105,13 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE kb_articles ADD COLUMN edited_by TEXT NOT NULL DEFAULT ''")
     if "edited_at" not in cols:
         conn.execute("ALTER TABLE kb_articles ADD COLUMN edited_at TEXT")
+    # Knowledge base fields added Dec 29 2026: tags, device model, site, department.
+    for col, ddl in (("tags", "TEXT NOT NULL DEFAULT ''"), ("model", "TEXT NOT NULL DEFAULT ''"),
+                     ("property", "TEXT NOT NULL DEFAULT ''"),
+                     ("department", "TEXT NOT NULL DEFAULT 'MIS'"),
+                     ("replaces", "TEXT NOT NULL DEFAULT ''")):
+        if col not in cols:
+            conn.execute(f"ALTER TABLE kb_articles ADD COLUMN {col} {ddl}")
     pcols = {r["name"] for r in conn.execute("PRAGMA table_info(people)")}
     for col, ddl in (("title", "TEXT NOT NULL DEFAULT ''"),
                      ("approver", "INTEGER NOT NULL DEFAULT 0"),

@@ -1,4 +1,4 @@
-"""FRIME AI web app (standard library only).
+"""SoDesk web app (standard library only).
 
     python -m frime.web                 # then open http://127.0.0.1:8770
 
@@ -20,11 +20,57 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import base64
+import binascii
+
 from .app import FrimeApp
+from .config import PRODUCT_FULL, PRODUCT_NAME
 from .guardrails import IDENTITY_METHODS, redact_secrets
+from .kbimport import import_text
+from .manuals import FileResult
 from .roster import Denied, NotFound
 
+BODY_LIMIT = 64_000
+IMPORT_LIMIT = 1_100_000
+
+
+def body_limit(app: FrimeApp, method: str, path: str) -> int:
+    """Most bytes a request body may have: manual uploads (base64 JSON) and
+    imports are bigger than everything else."""
+    if method == "POST" and path == "/api/kb/manuals":
+        return int(getattr(app.settings, "manual_max_mb", 20) * 1024 * 1024 * 4 / 3) + 64_000
+    if method == "POST" and path == "/api/kb/import":
+        return IMPORT_LIMIT
+    return BODY_LIMIT
+
 PAGE = (Path(__file__).parent / "static" / "index.html")
+BRAND = Path(__file__).parent / "static" / "brand"
+
+
+def data_uri(name: str) -> str:
+    """A brand SVG as a data: URI, so the page and the GitHub Pages demo need no extra files."""
+    import base64 as b64
+    return "data:image/svg+xml;base64," + b64.b64encode((BRAND / name).read_bytes()).decode("ascii")
+
+
+def product_mark(name: str) -> str:
+    """The wordmark: the second word of a CamelCase name in the light colour ("So<span>Desk</span>")."""
+    import html
+    cut = next((i for i in range(len(name) - 1, 0, -1) if name[i].isupper()), 0)
+    if not cut:
+        return html.escape(name)
+    return f"{html.escape(name[:cut])}<span>{html.escape(name[cut:])}</span>"
+
+
+def page_html(text: str | None = None) -> str:
+    """The page with the product name and brand art filled in."""
+    import html
+    text = PAGE.read_text(encoding="utf-8") if text is None else text
+    return (text.replace("{{PRODUCT_FULL}}", html.escape(PRODUCT_FULL))
+                .replace("{{PRODUCT_MARK}}", product_mark(PRODUCT_NAME))
+                .replace("{{PRODUCT}}", html.escape(PRODUCT_NAME))
+                .replace("{{AVATAR}}", data_uri("sodesk-avatar.svg"))
+                .replace("{{ICON}}", data_uri("sodesk-icon.svg")))
 
 
 def meta(app: FrimeApp) -> dict:
@@ -36,6 +82,9 @@ def meta(app: FrimeApp) -> dict:
         "properties": [dict(r) for r in c.execute("SELECT code,name FROM properties")],
         "categories": [dict(r) for r in c.execute("SELECT code,name FROM categories")],
         "identity_methods": IDENTITY_METHODS,
+        "product": PRODUCT_NAME,
+        "product_full": PRODUCT_FULL,
+        "manual_max_mb": getattr(app.settings, "manual_max_mb", 20),
     }
 
 
@@ -45,13 +94,63 @@ def route(app: FrimeApp, method: str, path: str, q: dict, person_id: str, body: 
     T, K = app.tickets, app.kb
 
     if path == "/api/chat" and method == "POST":
-        return app.frime.handle(me, str(body["message"])[:2000], body.get("session_id"))
+        return app.frime.handle(me, str(body.get("message") or "")[:2000], body.get("session_id"),
+                                ask_ai=bool(body.get("ask_ai")))
     if path == "/api/kb/search":
         query, redacted = redact_secrets(q.get("q", "")[:500])
-        hits = K.search(query)
+        # Staff see articles for all sites and their own; MIS see every site's.
+        hits = K.search(query, property=None if me.is_mis else me.property)
         app.audit.log("kb.search", me.person_id, me.role, q=query, secret_redacted=redacted,
                       top=hits[0]["kb_no"] if hits else None)
         return hits
+    if path == "/api/kb" and method == "POST":
+        no = K.create(me, body)
+        app.audit.log("kb.drafted", me.person_id, me.role, kb_no=no, via="kb_page")
+        return K.get(no)
+    if path == "/api/kb/import" and method == "POST":
+        rep = import_text(K, me, str(body.get("text") or ""), str(body.get("filename") or "")[:120],
+                          dry_run=bool(body.get("dry_run")))
+        app.audit.log("kb.imported", me.person_id, me.role, file=rep["file"],
+                      added=[x["kb_no"] for x in rep["added"]], skipped=len(rep["skipped"]),
+                      errors=len(rep["errors"]), dry_run=bool(body.get("dry_run")))
+        return rep
+    M = app.manuals
+    if path == "/api/kb/manuals" and method == "GET":
+        status = q.get("status", "active")
+        if status != "active":
+            app.roster.require_mis(me)
+        return M.list(status or None)
+    if path == "/api/kb/manuals" and method == "POST":
+        if not me.is_mis:
+            raise Denied("Only MIS staff can upload manuals.")
+        try:
+            data = base64.b64decode(str(body.get("data") or ""), validate=True)
+        except (binascii.Error, ValueError):
+            raise ValueError("The file did not arrive in one piece; try the upload again.")
+        man = M.upload(me, data, str(body.get("filename") or ""), str(body.get("title") or ""),
+                       str(body.get("model") or ""), str(body.get("property") or ""),
+                       str(body.get("tags") or ""), str(body.get("department") or "MIS"),
+                       check_property=K.check_property)
+        app.audit.log("kb.manual_uploaded", me.person_id, me.role, man_no=man["man_no"],
+                      size=man["size"], chunks=man["chunks"], reader=man["reader"])
+        return man
+    m = re.fullmatch(r"/api/kb/manuals/(MAN-\d{4})(?:/(\w+))?", path)
+    if m:
+        no, action = m.groups()
+        if method == "GET" and not action:
+            man = M.get(no)
+            if man["status"] != "active":
+                app.roster.require_mis(me)
+            return man
+        if method == "GET" and action == "file":
+            f = M.file(no)
+            app.audit.log("kb.manual_opened", me.person_id, me.role, man_no=no)
+            return f
+        if method == "POST" and action == "retire":
+            man = M.retire(no, me)
+            app.audit.log("kb.manual_retired", me.person_id, me.role, man_no=no)
+            return man
+        raise NotFound(f"Unknown action {action}.")
     if path == "/api/kb" and method == "GET":
         status = q.get("status", "approved")
         if status != "approved":
@@ -66,6 +165,8 @@ def route(app: FrimeApp, method: str, path: str, q: dict, person_id: str, body: 
                 app.roster.require_mis(me)
             else:
                 K.record_view(no)
+            art["manuals"] = app.manuals.for_text(art.get("model") or "",
+                                                  None if me.is_mis else me.property)
             return art
         if action == "feedback":
             counted = K.feedback(no, bool(body.get("helpful")), me.person_id)
@@ -81,6 +182,12 @@ def route(app: FrimeApp, method: str, path: str, q: dict, person_id: str, body: 
             else:
                 app.audit.log("kb.reviewed", me.person_id, me.role, kb_no=no,
                               approved=art["status"] == "approved")
+            return art
+        if action == "edit" and method == "POST":
+            before = K.get(no)["status"]
+            art = K.edit(no, me, body.get("edits") or {}, str(body.get("note") or ""))
+            app.audit.log("kb.edited", me.person_id, me.role, kb_no=no, was=before,
+                          now=art["status"])
             return art
         if action == "retire":
             art = K.retire(no, me, body.get("note", ""))
@@ -151,12 +258,12 @@ def handle(app: FrimeApp, method: str, raw_path: str, person_id: str,
     if not getattr(app.settings, "demo_mode", False):
         # The "Signed in as" picker is trust-me sign-in. Outside demo mode there
         # is no sign-in yet, so nobody gets in.
-        return 401, {"error": "Sign-in is not set up on this server. FRIME AI only runs "
+        return 401, {"error": f"Sign-in is not set up on this server. {PRODUCT_NAME} only runs "
                               "with sample people in demo mode (FRIME_DEMO_MODE=1)."}
     try:
         if url.path == "/api/meta":
             return 200, meta(app)
-        if len(body_text) > 64_000:
+        if len(body_text) > body_limit(app, method, url.path):
             raise ValueError("Request too large.")
         body = json.loads(body_text) if (method == "POST" and body_text) else {}
         return 200, route(app, method, url.path, q, person_id, body)
@@ -177,7 +284,7 @@ def handle(app: FrimeApp, method: str, raw_path: str, person_id: str,
 
 def make_handler(app: FrimeApp, lock: threading.Lock):
     class Handler(BaseHTTPRequestHandler):
-        server_version = "FRIME-AI-prototype"
+        server_version = "SoDesk-prototype"
 
         def log_message(self, fmt, *args):  # quiet console
             pass
@@ -193,13 +300,31 @@ def make_handler(app: FrimeApp, lock: threading.Lock):
 
         def _dispatch(self, method: str) -> None:
             if method == "GET" and urlparse(self.path).path in ("/", "/index.html"):
-                return self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+                return self._send(200, page_html().encode(), "text/html; charset=utf-8")
             n = int(self.headers.get("Content-Length") or 0)
-            body_text = self.rfile.read(min(n, 64_001)).decode("utf-8", "replace") if n else ""
+            limit = body_limit(app, method, urlparse(self.path).path)
+            if n > limit:
+                return self._send(413, json.dumps({"error": "Request too large."}).encode(),
+                                  "application/json; charset=utf-8")
+            body_text = self.rfile.read(n).decode("utf-8", "replace") if n else ""
             with lock:
                 code, obj = handle(app, method, self.path, self.headers.get("X-Person", ""), body_text)
+            if isinstance(obj, FileResult):
+                return self._send_file(obj)
             self._send(code, json.dumps(obj, ensure_ascii=False, default=str).encode(),
                        "application/json; charset=utf-8")
+
+        def _send_file(self, f: FileResult) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", f.content_type)
+            self.send_header("Content-Length", str(len(f.data)))
+            self.send_header("Content-Disposition",
+                             'inline; filename="' + re.sub(r'[^\w.() -]', "_", f.filename) + '"')
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", "sandbox")
+            self.end_headers()
+            self.wfile.write(f.data)
 
         def do_GET(self):
             self._dispatch("GET")
@@ -211,7 +336,7 @@ def make_handler(app: FrimeApp, lock: threading.Lock):
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser(description="FRIME AI web prototype")
+    ap = argparse.ArgumentParser(description=f"{PRODUCT_NAME} web prototype")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8770)
     ap.add_argument("--reset", action="store_true", help="delete the database and reseed")
@@ -227,7 +352,7 @@ def main() -> None:
         settings.db_path.unlink()
     app = FrimeApp(settings)
     server = ThreadingHTTPServer((args.host, args.port), make_handler(app, threading.Lock()))
-    print(f"FRIME AI on http://{args.host}:{args.port}  (model: {app.model.name}, "
+    print(f"{PRODUCT_NAME} on http://{args.host}:{args.port}  (model: {app.model.name}, "
           f"db: {settings.db_path})")
     if not settings.demo_mode:
         print("Demo mode is off and there is no real sign-in yet, so every API call is "

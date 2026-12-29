@@ -1,3 +1,3 @@
-# FRIME AI demo
+# SoDesk demo
 
-A demo of FRIME AI, the Solea MIS help desk agent prototype. It runs in the browser on sample data with the MIS team's first names: no passwords or guest data, no AI connected, and nothing is saved.
+A demo of SoDesk, the Solea Help Desk agent prototype. It runs in the browser on sample data with the MIS team's first names: no passwords or guest data, no AI connected, and nothing is saved.

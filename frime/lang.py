@@ -1,11 +1,11 @@
 """Language handling for Bisaya (ceb), Tagalog/Taglish (tl) and English (en).
 
-Staff write the way they talk, so FRIME AI does not ask them to change. This
+Staff write the way they talk, so {product} does not ask them to change. This
 module does three small things:
   * guesses the language of a message, so replies come back in kind;
   * maps common Bisaya and Tagalog words to one English concept, so a search for
     "walay internet" finds the article written in English;
-  * holds FRIME AI's fixed lines in all three languages.
+  * holds {product}'s fixed lines in all three languages.
 """
 
 from __future__ import annotations
@@ -146,10 +146,25 @@ LINES = {
         "ceb": "Naayo ba? I-reply ang \"okay na\" o \"open ticket\".",
         "tl": "Naayos ba? I-reply ang \"okay na\" o \"open ticket\".",
     },
+    "kb_ask_ai": {
+        "en": "Still not fixed? Reply \"open ticket\", or \"ask AI\" for more ideas.",
+        "ceb": "Dili gihapon? I-reply ang \"open ticket\", o \"ask AI\" para sa ubang paagi.",
+        "tl": "Hindi pa rin? I-reply ang \"open ticket\", o \"ask AI\" para sa ibang paraan.",
+    },
+    "kb_manual": {
+        "en": "Manual: {manuals}",
+        "ceb": "Manual: {manuals}",
+        "tl": "Manual: {manuals}",
+    },
+    "ask_ai_need_issue": {
+        "en": "Tell me the problem first, then I can ask the AI about it.",
+        "ceb": "Isulti una ang problema, dayon pangutan-on nako ang AI.",
+        "tl": "Sabihin muna ang problema, tapos itatanong ko sa AI.",
+    },
     "ai_note": {
-        "en": "This answer is from FRIME AI's general knowledge, not yet checked by MIS.",
-        "ceb": "Kini nga tubag gikan sa kinatibuk-ang kahibalo sa FRIME AI, wala pa gi-check sa MIS.",
-        "tl": "Ang sagot na ito ay mula sa pangkalahatang kaalaman ng FRIME AI, hindi pa na-check ng MIS.",
+        "en": "This answer is from {product}'s general knowledge, not yet checked by MIS.",
+        "ceb": "Kini nga tubag gikan sa kinatibuk-ang kahibalo sa {product}, wala pa gi-check sa MIS.",
+        "tl": "Ang sagot na ito ay mula sa pangkalahatang kaalaman ng {product}, hindi pa na-check ng MIS.",
     },
     "ticket_opened": {
         "en": "I opened ticket {number} ({priority}, {category}). {assignee} will attend to it. You can check it anytime under My tickets.",
@@ -217,9 +232,9 @@ LINES = {
         "tl": "Sabihin muna ang problema sa isa o dalawang pangungusap (ano, saan, kailan pa), tapos makakagawa ako ng ticket.",
     },
     "greeting": {
-        "en": "Hi, I'm FRIME AI, Solea MIS's help desk. Tell me what's wrong, or search the knowledge base above. Always Alert. Always Ready. Always Reliable.",
-        "ceb": "Hi, ako si FRIME AI, ang help desk sa Solea MIS. Isulti unsay problema, o pangitaa sa knowledge base sa ibabaw.",
-        "tl": "Hi, ako si FRIME AI, ang help desk ng Solea MIS. Sabihin kung ano ang problema, o hanapin sa knowledge base sa itaas.",
+        "en": "Hi, I'm {product}, Solea MIS's help desk. Tell me what's wrong, or search the knowledge base above. Always Alert. Always Ready. Always Reliable.",
+        "ceb": "Hi, ako si {product}, ang help desk sa Solea MIS. Isulti unsay problema, o pangitaa sa knowledge base sa ibabaw.",
+        "tl": "Hi, ako si {product}, ang help desk ng Solea MIS. Sabihin kung ano ang problema, o hanapin sa knowledge base sa itaas.",
     },
     "not_yours": {
         "en": "I can only show tickets you filed. Ask MIS if you need another one.",
@@ -250,5 +265,6 @@ LINES = {
 
 
 def line(key: str, lang: str, **kw) -> str:
+    from .config import PRODUCT_NAME
     table = LINES[key]
-    return table.get(lang, table["en"]).format(**kw)
+    return table.get(lang, table["en"]).format(**({"product": PRODUCT_NAME} | kw))

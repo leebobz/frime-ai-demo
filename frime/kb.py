@@ -1,9 +1,9 @@
-"""FRIME AI's knowledge base: how it "learns" without retraining.
+"""SoDesk's knowledge base: how it "learns" without retraining.
 
 * Search runs over APPROVED articles only, in English, Bisaya and Taglish
   (lang.concepts maps local words to one English concept first).
 * Each hit gets a match strength from 0 to 1: how much of the question the
-  article covers, weighting rare words more. Above the threshold FRIME AI answers
+  article covers, weighting rare words more. Above the threshold SoDesk answers
   from the article and does not call Claude at all.
 * New fixes come from resolved tickets or from knowledge gaps (questions the KB
   could not answer). They start as PENDING and are invisible to search until an
@@ -18,19 +18,27 @@ Prototype search is keyword-based (BM25-style). Production adds a vector column
 
 from __future__ import annotations
 
+import json
 import math
+import re
 import sqlite3
 from collections import Counter
 from datetime import datetime
 from typing import Callable
 
+from .config import DEFAULT_DEPARTMENT
 from .guardrails import redact_secrets
 from .lang import concepts, stem
 from .roster import Denied, NotFound, Person
 
-TEXT_FIELDS = ("title", "keywords", "symptoms", "steps", "escalate")
-EDITABLE = TEXT_FIELDS + ("category",)
-FIELD_WEIGHTS = {"title": 3.0, "keywords": 3.0, "symptoms": 2.0, "steps": 1.0}
+TEXT_FIELDS = ("title", "keywords", "symptoms", "steps", "escalate", "tags", "model")
+EDITABLE = TEXT_FIELDS + ("category", "property", "department")
+# tags and the device model count like the title: "Epson L3210" or "paper jam" in
+# a question points straight at the article written for it.
+FIELD_WEIGHTS = {"title": 3.0, "keywords": 3.0, "tags": 3.0, "model": 3.0, "symptoms": 2.0,
+                 "steps": 1.0}
+LIMITS = {"title": 200, "keywords": 1000, "tags": 300, "model": 200, "symptoms": 2000,
+          "steps": 8000, "escalate": 2000}
 # Words that describe where or when, not what. They do not count against a match.
 NOISE = {stem(w) for w in {
     "front", "desk", "office", "room", "area", "today", "morning", "afternoon", "night",
@@ -39,6 +47,14 @@ NOISE = {stem(w) for w in {
     "guest", "staff", "pag", "ug", "naman", "lang", "nalang", "gyud", "jud", "sir", "maam",
     "department", "dept", "kami", "amo", "among",
 }}
+
+
+def _limit(field: str, value: str) -> str:
+    value = value if isinstance(value, str) else str(value or "")
+    n = LIMITS.get(field)
+    if n and len(value) > n:
+        raise ValueError(f"{field} is too long ({len(value)} characters, at most {n}).")
+    return value
 
 
 def _kb_no(rowid: int) -> str:
@@ -56,15 +72,25 @@ class KnowledgeBase:
     def add(self, *, title: str, category: str, steps: str, keywords: str = "",
             symptoms: str = "", escalate: str = "", status: str = "pending",
             source: str = "seed", source_ticket: str | None = None,
-            created_by: str | None = None) -> str:
+            created_by: str | None = None, tags: str = "", model: str = "",
+            property: str = "", department: str = DEFAULT_DEPARTMENT,
+            replaces: str = "") -> str:
         self._check_category(category)
-        title, keywords, symptoms, steps, escalate = (
-            redact_secrets(v)[0] for v in (title, keywords, symptoms, steps, escalate))
+        property = self.check_property(property)
+        department = self.check_department(department)
+        title, keywords, symptoms, steps, escalate, tags, model = (
+            redact_secrets(_limit(k, v))[0] for k, v in (
+                ("title", title), ("keywords", keywords), ("symptoms", symptoms),
+                ("steps", steps), ("escalate", escalate), ("tags", tags), ("model", model)))
+        if not title.strip() or not steps.strip():
+            raise ValueError("An article needs a title and steps.")
         cur = self.conn.execute(
             "INSERT INTO kb_articles (title,category,keywords,symptoms,steps,escalate,status,"
-            "source,source_ticket,created_by,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            "source,source_ticket,created_by,created_at,tags,model,property,department,replaces)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (title, category, keywords, symptoms, steps, escalate, status, source,
-             source_ticket, created_by, self.clock().isoformat()))
+             source_ticket, created_by, self.clock().isoformat(), tags, model, property,
+             department, replaces))
         no = _kb_no(cur.lastrowid)
         self.conn.execute("UPDATE kb_articles SET kb_no=? WHERE id=?", (no, cur.lastrowid))
         if status == "approved":
@@ -105,8 +131,64 @@ class KnowledgeBase:
             " WHERE kb_no=?",
             ("approved" if approve else "rejected", reviewer.person_id,
              self.clock().isoformat(), note, kb_no))
+        if approve:
+            self._retire_replaced(art, reviewer.person_id)
         self.conn.commit()
         return self.get(kb_no)
+
+    def _retire_replaced(self, art: dict, by: str) -> list[str]:
+        """An approved rewrite takes the place of the article(s) it replaces."""
+        done = []
+        for old in [x for x in (art.get("replaces") or "").split(",") if x]:
+            r = self.conn.execute("SELECT status FROM kb_articles WHERE kb_no=?", (old,)).fetchone()
+            if r is not None and r["status"] == "approved" and old != art["kb_no"]:
+                self.conn.execute(
+                    "UPDATE kb_articles SET status='retired', review_note=? WHERE kb_no=?",
+                    (f"Replaced by {art['kb_no']} ({by})", old))
+                done.append(old)
+        return done
+
+    def apply_pack(self, name: str, data: dict, status: str = "approved",
+                   author_id: str = "MA01") -> dict | None:
+        """Load a shipped article pack once (frime/data/kb_packs/*.json): seed.json's
+        article fields, plus `_replaces` {new title: old title}. Approved packs retire
+        the articles they rewrite at once; pending ones when each is approved. Only
+        untouched seed articles are retired: one MIS has edited stays as it is."""
+        if self.conn.execute("SELECT 1 FROM kb_packs WHERE name=?", (name,)).fetchone():
+            return None
+        replaces = data.get("_replaces") or {}
+        added, retired, skipped = [], [], []
+        for a in data.get("kb_articles", []):
+            old_title = replaces.get(a["title"])
+            old = None
+            if old_title:
+                r = self.conn.execute(
+                    "SELECT * FROM kb_articles WHERE lower(title)=lower(?) AND status='approved'"
+                    " AND source='seed' AND edited_by='' ORDER BY id LIMIT 1",
+                    (old_title,)).fetchone()
+                old = dict(r) if r else None
+            dup = self.find_by_title(a["title"])
+            if dup and not (old and dup["kb_no"] == old["kb_no"]):
+                skipped.append(a["title"])
+                continue
+            no = self.add(title=a["title"], category=a.get("category", "other"),
+                          steps=a["steps"], keywords=a.get("keywords", ""),
+                          symptoms=a.get("symptoms", ""), escalate=a.get("escalate", ""),
+                          tags=a.get("tags", ""), model=a.get("model", ""),
+                          property=a.get("property", ""),
+                          department=a.get("department", DEFAULT_DEPARTMENT),
+                          status=status, source="pack", created_by=author_id,
+                          replaces=old["kb_no"] if old else "")
+            added.append(no)
+            if status == "approved" and old:
+                retired += self._retire_replaced(self.get(no), "pack " + name)
+        self.conn.execute("INSERT INTO kb_packs (name,applied_at,status,added,retired)"
+                          " VALUES (?,?,?,?,?)",
+                          (name, self.clock().isoformat(), status, json.dumps(added),
+                           json.dumps(retired)))
+        self.conn.commit()
+        return {"name": name, "status": status, "added": added, "retired": retired,
+                "skipped": skipped}
 
     @staticmethod
     def _editors(art: dict) -> list[str]:
@@ -116,13 +198,21 @@ class KnowledgeBase:
         """Fields whose new text actually differs (the page always sends its boxes)."""
         out = {}
         for k, v in (edits or {}).items():
-            if k not in EDITABLE or not isinstance(v, str) or not v.strip():
+            if k not in EDITABLE or not isinstance(v, str):
+                continue
+            # Empty boxes keep the old text, except the optional fields, which
+            # an editor may clear on purpose ("all sites", no model, no tags).
+            if not v.strip() and k not in ("tags", "model", "property", "escalate", "keywords"):
                 continue
             if k == "category":
                 v = v.strip()
                 self._check_category(v)   # an approver can't set a made-up category
+            elif k == "property":
+                v = self.check_property(v)
+            elif k == "department":
+                v = self.check_department(v)
             else:
-                v = redact_secrets(v.strip())[0]
+                v = redact_secrets(_limit(k, v.strip()))[0]
             if v != (art.get(k) or "").strip():
                 out[k] = v
         return out
@@ -163,6 +253,72 @@ class KnowledgeBase:
         if not self.conn.execute("SELECT 1 FROM categories WHERE code=?", (category,)).fetchone():
             raise ValueError(f"unknown category {category!r}")
 
+    def check_property(self, value: str) -> str:
+        """'' (all sites) or comma-separated site codes; "all" means all sites."""
+        codes = [c.strip().upper() for c in re.split(r"[,\s]+", value or "") if c.strip()]
+        if not codes or codes == ["ALL"]:
+            return ""
+        known = {r["code"] for r in self.conn.execute("SELECT code FROM properties")}
+        bad = [c for c in codes if c not in known]
+        if bad:
+            raise ValueError(f"unknown property {', '.join(bad)} (use site codes like SMR, "
+                             "or leave it empty for all sites)")
+        return ",".join(dict.fromkeys(codes))
+
+    @staticmethod
+    def check_department(value: str) -> str:
+        v = re.sub(r"[^A-Za-z0-9 &/-]", "", (value or "").strip())[:40]
+        return v.upper() if v else DEFAULT_DEPARTMENT
+
+    def create(self, author: Person, fields: dict, source: str = "manual",
+               replaces: str = "") -> str:
+        """An article an MIS person writes in the app or imports. It starts PENDING:
+        another MIS approver must approve it before SoDesk answers from it."""
+        if not author.is_mis:
+            raise Denied("Only MIS staff can write knowledge base articles.")
+        f = {k: (fields.get(k) or "") for k in EDITABLE}
+        if not isinstance(f["title"], str) or not str(f["title"]).strip():
+            raise ValueError("An article needs a title.")
+        if not str(f["steps"]).strip():
+            raise ValueError("An article needs steps.")
+        return self.add(title=str(f["title"]).strip(), category=str(f["category"] or "other"),
+                        steps=str(f["steps"]).strip(), keywords=str(f["keywords"]),
+                        symptoms=str(f["symptoms"]), escalate=str(f["escalate"]),
+                        tags=str(f["tags"]), model=str(f["model"]),
+                        property=str(f["property"]), department=str(f["department"]),
+                        status="pending", source=source, created_by=author.person_id,
+                        replaces=replaces)
+
+    def edit(self, kb_no: str, editor: Person, edits: dict, note: str = "") -> dict:
+        """Change an article's text. With the four-eyes rule on, an approved article
+        goes back to PENDING (out of answers) until another MIS approver, who is
+        neither its author nor an editor, approves the new text."""
+        if not editor.is_mis:
+            raise Denied("Only MIS staff can edit knowledge base articles.")
+        art = self.get(kb_no)
+        if art["status"] not in ("approved", "pending"):
+            raise Denied(f"{kb_no} is {art['status']}; it can't be edited.")
+        changes = self._changes(art, edits)
+        if not changes:
+            return art
+        for k, v in changes.items():
+            self.conn.execute(f"UPDATE kb_articles SET {k}=? WHERE kb_no=?", (v, kb_no))
+        editors = self._editors(art) + [editor.person_id]
+        self.conn.execute("UPDATE kb_articles SET edited_by=?, edited_at=? WHERE kb_no=?",
+                          (",".join(dict.fromkeys(editors)), self.clock().isoformat(), kb_no))
+        if art["status"] == "approved" and self.four_eyes:
+            self.conn.execute(
+                "UPDATE kb_articles SET status='pending', reviewed_by=NULL, review_note=?"
+                " WHERE kb_no=?", (note or "Edited; waiting for another approver.", kb_no))
+        self.conn.commit()
+        return self.get(kb_no)
+
+    def find_by_title(self, title: str) -> dict | None:
+        r = self.conn.execute(
+            "SELECT * FROM kb_articles WHERE lower(trim(title))=lower(trim(?))"
+            " AND status IN ('pending','approved') ORDER BY id LIMIT 1", (title,)).fetchone()
+        return dict(r) if r else None
+
     def record_view(self, kb_no: str) -> None:
         self.conn.execute("UPDATE kb_articles SET views=views+1 WHERE kb_no=?", (kb_no,))
         self.conn.commit()
@@ -182,8 +338,15 @@ class KnowledgeBase:
             rows = self.conn.execute("SELECT * FROM kb_articles ORDER BY id")
         return [dict(r) for r in rows]
 
-    def search(self, query: str, limit: int = 5) -> list[dict]:
-        docs = self.list("approved")
+    def search(self, query: str, limit: int = 5, property: str | None = None,
+               department: str | None = None) -> list[dict]:
+        """Approved articles for a question. property: the asker's site; articles
+        written for other sites only are left out (empty property = all sites).
+        department: only that department's articles (None = all)."""
+        docs = [d for d in self.list("approved")
+                if (not property or not d.get("property")
+                    or property in d["property"].split(","))
+                and (not department or (d.get("department") or DEFAULT_DEPARTMENT) == department)]
         q_terms = [t for t in dict.fromkeys(concepts(query)) if t not in NOISE]
         if not docs or not q_terms:
             return []
@@ -215,7 +378,8 @@ class KnowledgeBase:
                 hits.append({
                     "kb_no": d["kb_no"], "title": d["title"], "category": d["category"],
                     "score": round(score, 3), "strength": round(covered / total_weight, 3),
-                    "symptoms": d["symptoms"],
+                    "symptoms": d["symptoms"], "model": d.get("model") or "",
+                    "tags": d.get("tags") or "", "property": d.get("property") or "",
                 })
         hits.sort(key=lambda h: (-h["strength"], -h["score"]))
         return hits[:limit]

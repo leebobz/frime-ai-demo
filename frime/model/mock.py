@@ -40,4 +40,10 @@ class MockAdapter:
         steps = GENERIC.get(req.category, GENERIC["other"])
         lines = ["I don't have an MIS-approved article for this yet. Safe first checks:"]
         lines += [f"{i}. {s}" for i, s in enumerate(steps, 1)]
+        manual = [sn for sn in req.snippets if sn.get("man_no")]
+        if manual:
+            # No live model: show the closest manual text so the person still gets
+            # the maker's own words (it is labelled as not checked by MIS).
+            sn = manual[0]
+            lines += ["", f"From the manual ({sn['source']}, {sn['title']}):", sn["text"]]
         return "\n".join(lines)

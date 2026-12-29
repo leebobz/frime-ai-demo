@@ -1,0 +1,16 @@
+{
+ "_note": "Dec 29 2026: the OPERA login article no longer names the product (it said 'FRIME AI cannot reset passwords'). Replaces the seed article of the same title in databases seeded before this change.",
+ "_replaces": {
+  "OPERA login fails or account locked": "OPERA login fails or account locked"
+ },
+ "kb_articles": [
+  {
+   "title": "OPERA login fails or account locked",
+   "category": "opera",
+   "keywords": "opera login password locked invalid user cannot log in dili maka login ayaw mo login hindi maka-login na-lock pms",
+   "symptoms": "OPERA says your user or password is invalid, or your account is locked.",
+   "steps": "1. Check that Caps Lock is off.\n2. Check that you typed your OPERA user ID, not your Windows login.\n3. Check that you chose the right property.\n4. Do not keep trying: too many tries lock the account.\n5. This help desk cannot reset passwords. Open a ticket; an MIS tech will verify who you are in person or by calling your department line before resetting it.",
+   "escalate": "Never send your password in chat or to anyone. MIS will never ask for it."
+  }
+ ]
+}

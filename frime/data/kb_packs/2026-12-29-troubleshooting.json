@@ -1,0 +1,101 @@
+{
+  "_note": "SoDesk (formerly FRIME) basic self-help troubleshooting articles for Solea staff, written by Paige (documentation) on Dec 29, 2026. Same fields as seed.json kb_articles on main (title, category, keywords, symptoms, steps, escalate). Suggest importing as PENDING so an MIS approver reviews them (four-eyes rule). Articles listed in _replaces are rewrites of existing seed articles and should replace them, not sit beside them. Printer model steps are planned. Staff-facing text says SoDesk; repo file names stay FRIME until the rename PR lands. No passwords, emails, phone numbers or guest data.",
+  "_replaces": {
+    "No internet or Wi-Fi not connecting": "Wi-Fi connected but no internet",
+    "Printer not printing or offline": "Printer not printing or offline",
+    "Printer paper jam": "Printer paper jam",
+    "Outlook email not syncing, sending or receiving": "Outlook not sending or receiving email",
+    "Monitor has no display": "Monitor has no display",
+    "Mouse or keyboard not working": "Mouse or keyboard not working"
+  },
+  "kb_articles": [
+    {
+      "title": "No internet or Wi-Fi not connecting",
+      "category": "network",
+      "keywords": "wifi wi-fi internet no internet offline not connecting cannot connect disconnected network cable lan signal walay internet wala internet walang internet way net nawala ang wifi dili maka connect ayaw mo connect hindi maka-connect putol ang net walang signal",
+      "symptoms": "Websites will not open, the Wi-Fi icon shows a cross or 'No internet', or your device will not join the staff Wi-Fi.",
+      "steps": "1. Ask a co-worker nearby if their internet works. If several people have no internet, stop and file an urgent ticket now.\n2. Click the network icon at the bottom right of the screen. Check that Wi-Fi is on and airplane mode is off.\n3. Connect to the staff Wi-Fi, not the guest Wi-Fi. If the Wi-Fi asks for a password, stop and file a ticket. Do not ask a guest for it.\n4. If your PC uses a cable, push the network cable in firmly at the PC and at the wall. A small light near the port should be on.\n5. Restart your PC or device.\n6. Open two different websites to check.\n7. Do not unplug or restart routers, switches or access points. Only MIS does that.",
+      "escalate": "Stop and file a SoDesk ticket if only your device still has no internet after these steps. File an urgent ticket if several people or a whole area are affected. Say your property, area, and whether you use Wi-Fi or a cable."
+    },
+    {
+      "title": "PC is slow",
+      "category": "pc",
+      "keywords": "slow pc slow computer slow laptop lag loading takes long freezing sluggish hinay hinay kaayo ang pc hinay ang computer dugay mo load taas loading mabagal mabagal ang computer ang bagal",
+      "symptoms": "The PC takes a long time to start or open programs, the mouse lags, or the screen stops for a few seconds.",
+      "steps": "1. Save your work.\n2. Close programs and browser tabs you are not using. Many open tabs slow a PC down.\n3. Restart the PC: Start > Power > Restart. Closing the lid or turning off the monitor is not a restart. Restart at least once a week.\n4. After it restarts, wait 2 to 3 minutes before opening programs.\n5. If Windows says updates are installing, let them finish. Do not turn the PC off during an update.\n6. Keep big videos and photos off your Desktop. Ask MIS where your department keeps shared files.",
+      "escalate": "Stop and file a SoDesk ticket if the PC is still slow after a restart, is slow every day, runs hot or very loud, or shows pop-ups or programs you did not install. For pop-ups that ask you to call a number or pay, do not click them: stop using the PC and file an urgent ticket. Include the asset tag on the PC."
+    },
+    {
+      "title": "Printer not printing or offline",
+      "category": "printer",
+      "keywords": "printer not printing offline print nothing comes out queue stuck pending error ayaw mo print dili mo print walay mogawas wala nigawas hindi nagpi-print ayaw gumana ang printer walang lumalabas",
+      "symptoms": "You press Print but nothing comes out, or the printer shows as offline.",
+      "steps": "1. Check that the printer is on, has paper, and shows no error light. Write down any message on its screen.\n2. Check the printer's cable, or its Wi-Fi light if it is wireless.\n3. In your program, check that the right printer is selected. The printer ID tag on the printer shows its name.\n4. Clear the queue. Windows 11: Settings > Bluetooth & devices > Printers & scanners > your printer > Open print queue, then cancel your documents. Windows 10: Settings > Devices > Printers & scanners.\n5. Turn the printer off, wait 10 seconds, turn it on, then print one page.\n6. Steps for your printer model: planned, from the MIS team.",
+      "escalate": "Stop and file a SoDesk ticket if the printer is still offline, shows an error code, or the whole department cannot print. Include the printer ID tag and the message on its screen."
+    },
+    {
+      "title": "Printer paper jam",
+      "category": "printer",
+      "keywords": "printer paper jam stuck jammed paper caught crumpled kumot napiit naipit nakaipit papel nag-jam ipit na-ipit ang papel nastuck",
+      "symptoms": "The printer shows a paper jam light or message, or paper is stuck inside.",
+      "steps": "1. Turn the printer off and wait 10 seconds. Some parts inside get hot, so wait before you reach in.\n2. Open only the covers shown on the printer's own label (front, rear, tray).\n3. Pull the stuck paper out slowly with both hands, the way the paper moves. Do not use scissors, pens or other tools.\n4. Check for small torn pieces left inside.\n5. Fan the paper stack, put it back flat, and do not fill the tray past its line.\n6. Close all covers and turn the printer on.\n7. Steps for your printer model: planned, from the MIS team.",
+      "escalate": "Stop and file a SoDesk ticket if paper is torn inside and you cannot reach it, the jam keeps coming back, or you hear grinding. Include the printer ID tag and a photo. MIS reports it to the printer supplier."
+    },
+    {
+      "title": "No sound or microphone not working on calls",
+      "category": "pc",
+      "keywords": "no sound audio speaker headset headphone mic microphone cannot hear can't hear me zoom teams meet video call muted walay sound wala sound dili madungog dili ko madungog walang tunog hindi marinig hindi ako marinig naka mute",
+      "symptoms": "You cannot hear anything, or people on a Zoom, Teams or Meet call cannot hear you.",
+      "steps": "1. Check the mute button in the call app, and on the headset or its cable.\n2. Click the speaker icon at the bottom right of the screen. Turn the volume up and check it is not muted.\n3. Unplug the headset and plug it in again. For a USB headset, try another USB port. For Bluetooth, check it is charged and connected.\n4. In the call app's settings (Audio or Devices), choose the right speaker and microphone, then use its test button.\n5. If the browser asks to use your microphone, click Allow for the meeting site only.\n6. Leave the call, close the app fully, and join again. If it still fails, restart the PC.",
+      "escalate": "Stop and file a SoDesk ticket if there is still no sound after a restart, or the headset also fails on another PC. Include the asset tag on the PC and which call app you use. If a call is about to start, join from your phone meanwhile."
+    },
+    {
+      "title": "Outlook email not syncing, sending or receiving",
+      "category": "email",
+      "keywords": "outlook email mail not syncing not updating not receiving not sending outbox stuck working offline disconnected new email not showing inbox dili mo receive dili mo send walay bag-ong email ayaw mo sulod ang email hindi pumapasok ang email ayaw makatanggap",
+      "symptoms": "New emails do not arrive, emails stay in the Outbox, or Outlook shows 'Working Offline' or 'Disconnected'.",
+      "steps": "1. Check that your internet works: open any website.\n2. Look at the bar at the bottom of Outlook. If it says 'Working Offline', click Send / Receive > Work Offline to turn it off.\n3. Click Send / Receive > Send/Receive All Folders, or press F9.\n4. Open the Outbox. If an email with a very large attachment is stuck there, delete it and send a smaller file or a shared link.\n5. If you see a 'mailbox full' warning, empty Deleted Items and delete old emails with big attachments.\n6. Close Outlook fully and open it again.\n7. If Outlook keeps asking for your password, do not keep typing it. File a ticket instead.",
+      "escalate": "Stop and file a SoDesk ticket if Outlook still does not sync, the mailbox stays full, or it keeps asking for your password. If an email asks for your password or to pay something, do not click it; file a ticket."
+    },
+    {
+      "title": "Monitor has no display",
+      "category": "pc",
+      "keywords": "monitor no display black screen blank screen no signal screen off nothing on screen walay display walang display itom ang screen patay ang monitor nawala ang display walay gawas sa screen",
+      "symptoms": "The monitor is black, blank or shows 'No signal'.",
+      "steps": "1. Check the monitor's power light. If it is off, press its power button and check its power cord at the monitor and at the UPS or outlet.\n2. If the light is on, move the mouse or press a key. The PC may be asleep.\n3. Check that the PC itself is on (power light or fan sound). If it has no power, see 'PC has no power'.\n4. Push the video cable (HDMI, DisplayPort or VGA) in firmly at the monitor and the PC.\n5. If the monitor says 'No signal', press its Input or Source button and pick the input that matches the cable.\n6. Laptop with a second screen: press Windows key + P and choose Duplicate or Extend.\n7. If it is still black, hold the PC power button for 10 seconds, wait 10 seconds, then turn it on. Unsaved work may be lost.",
+      "escalate": "Stop and file a SoDesk ticket if the screen stays black, the monitor has no light at all, or it shows lines, flicker or cracks. Say what the monitor shows (no light, 'No signal', or another message)."
+    },
+    {
+      "title": "Mouse or keyboard not working",
+      "category": "pc",
+      "keywords": "mouse keyboard touchpad trackpad not working cursor not moving keys not typing wrong letters numbers not working wireless battery ayaw mo gana dili mo gana ayaw mo type dili mo lihok ang mouse hindi gumagana hindi gumagalaw ang mouse hindi nagta-type",
+      "symptoms": "The cursor does not move, keys do not type, or the keyboard types the wrong thing.",
+      "steps": "1. Unplug the USB cable or wireless receiver and plug it into another USB port on the PC itself. Wait 10 seconds.\n2. Wireless: change or charge the batteries and check the on/off switch underneath.\n3. Numbers on the right side not typing: press Num Lock once. Everything in capitals: press Caps Lock once.\n4. Laptop touchpad not working: press the key with a touchpad picture (often an F key), or use a USB mouse.\n5. Spilled a drink: unplug the keyboard right away, turn it upside down, and stop using it.\n6. Restart the PC. If the mouse does not work, press the PC power button once to shut it down, then press it again.\n7. If your department has a spare mouse or keyboard, try it.",
+      "escalate": "Stop and file a SoDesk ticket if a spare works (so MIS can replace the broken one), nothing works after a restart, or anything was spilled on it. Include the asset tag on the PC."
+    },
+    {
+      "title": "Program frozen or not responding",
+      "category": "software",
+      "keywords": "frozen app program not responding hang stuck freeze crashed closes by itself spinning loading circle error na hang nag hang ayaw mo respond dili mo lihok na-stuck nag-freeze nagsara hindi gumagalaw nagloloko",
+      "symptoms": "A program stops responding, its title says 'Not Responding', the screen will not change, or the program closes by itself.",
+      "steps": "1. Wait one full minute. Do not click many times.\n2. In OPERA or POS, or in the middle of a guest transaction, follow 'OPERA screen frozen or very slow' or 'POS workstation frozen' instead.\n3. Close only the stuck program: right-click it on the taskbar and choose Close window.\n4. If it will not close, press Ctrl + Shift + Esc to open Task Manager, click the program, then End task. End only programs you opened. Unsaved work in it may be lost.\n5. Open the program again and check that your last work saved.\n6. If it freezes again, save your other work and restart the PC.",
+      "escalate": "Stop and file a SoDesk ticket if it keeps freezing, shows an error message, or several people have the same problem (urgent). Include a photo of the error and the asset tag on the PC."
+    },
+    {
+      "title": "Forgot password or account locked",
+      "category": "access",
+      "keywords": "forgot password reset password locked out account locked expired cannot log in sign in windows login email login nakalimtan ang password nakalimot na-lock locked na dili maka login dili maka sulod hindi maka-login nakalimutan ang password",
+      "symptoms": "You forgot your password, your account is locked, or your password has expired.",
+      "steps": "1. Check that Caps Lock is off and that you chose the right user name for that system. Windows, email and OPERA have separate logins.\n2. Stop after 2 or 3 failed tries. More tries can lock the account.\n3. SoDesk cannot reset passwords, and MIS will never ask for yours. Never type a password in a ticket, in chat, on paper or in a message, even to MIS.\n4. File a SoDesk ticket under Account & Password. Say which system (Windows, email, OPERA or other), your property and your department. Do not include the password.\n5. An MIS tech will confirm who you are, in person or by calling your department line, then reset it.\n6. When you get a temporary password, change it the first time you log in and keep it to yourself.",
+      "escalate": "Stop and file a SoDesk ticket now if someone asks for your password by email, message or call, or you typed it on a site you did not trust. Do not include the password."
+    },
+    {
+      "title": "When to file a ticket in SoDesk instead of fixing it yourself",
+      "category": "other",
+      "keywords": "sodesk frime when to file ticket open ticket report mis help desk who to call urgent emergency kanus-a mag file ticket unsaon pag report asa mo report kinsa tawgan kailan mag file ng ticket paano mag report sino tatawagan",
+      "symptoms": "You are not sure whether to try the steps yourself or file a ticket in SoDesk.",
+      "steps": "1. File an urgent ticket in SoDesk right away, without trying steps, if guests are affected or a whole area stops: OPERA, POS or internet down at a site.\n2. Also file right away for: many people with the same problem, a suspicious email or pop-up, someone asking for a password, or a lost or stolen device.\n3. Smoke, a burning smell, sparks or water on equipment: step away, do not touch it, tell your supervisor, then file an urgent ticket.\n4. Leave these to MIS: opening a PC or printer, installing software, admin rights, Wi-Fi passwords, and anything in a network cabinet.\n5. Try the self-help steps first only when it is one device with a common problem, like a jam, no sound or a frozen program. Stop when a step does not work or you are unsure.\n6. In the ticket, give your property, department and exact spot, the asset tag sticker, what you see (exact message or a photo), when it started, how many are affected, and an on-site contact name. Never include passwords or guest details.\n7. Computer, system and network problems go to MIS. Other departments, starting with Engineering, will get their own SoDesk queues later.\n8. MIS handles urgent site-wide problems 24/7. Other MIS tickets are handled 8 AM to 7 PM, Monday to Sunday; one filed after 7 PM is picked up from 8 AM.",
+      "escalate": "Stop and file a SoDesk ticket if you are unsure. A ticket that turns out simple is fine."
+    }
+  ]
+}

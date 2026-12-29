@@ -1,4 +1,4 @@
-"""Wires FRIME AI together and seeds the sample data."""
+"""Wires SoDesk together and seeds the sample data."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from .audit import AuditLog
 from .guardrails import protect_words
 from .config import SEED_FILE, Settings, load_settings, now
 from .kb import KnowledgeBase
+from .manuals import ManualStore
 from .model import ModelAdapter, get_adapter
 from .roster import Roster
 from .tickets import OPEN_STATES, TicketService
@@ -41,15 +42,36 @@ class FrimeApp:
         self.kb = KnowledgeBase(self.conn, self.clock, self.settings.four_eyes)
         self.tickets = TicketService(self.conn, self.roster, self.kb, self.audit, self.clock)
         self.model = model or get_adapter(self.settings)
+        self.manuals = ManualStore(self.conn, self.clock,
+                                   getattr(self.settings, "manual_max_mb", 20))
+        st = self.settings
         self.frime = Frime(self.conn, self.kb, self.tickets, self.model, self.audit, self.clock,
-                           self.settings.kb_threshold)
+                           st.kb_threshold, manuals=self.manuals,
+                           snippet_budget=getattr(st, "snippet_budget", 1800),
+                           snippet_chars=getattr(st, "snippet_chars", 600),
+                           snippet_count=getattr(st, "snippet_count", 4))
         if seed and not db.is_seeded(self.conn):
             self.load_seed()
+        if seed and getattr(self.settings, "kb_packs", False):
+            self.load_packs()
         # Site names and MIS names are never hidden by the password filter (FR-24).
         names = [a for r in self.conn.execute("SELECT aliases FROM properties")
                  for a in json.loads(r["aliases"])]
         names += [p.name for p in self.roster.mis()]
         protect_words(names)
+
+    # ---------- article packs ----------
+    def load_packs(self, folder: Path = SEED_FILE.parent / "kb_packs") -> list[dict]:
+        """Shipped article packs, each loaded once (see KnowledgeBase.apply_pack)."""
+        done = []
+        status = getattr(self.settings, "kb_pack_status", "approved")
+        for f in sorted(Path(folder).glob("*.json")):
+            res = self.kb.apply_pack(f.stem, json.loads(f.read_text(encoding="utf-8")), status)
+            if res is not None:
+                self.audit.log("kb.pack_applied", None, None, pack=f.stem, status=status,
+                               added=res["added"], retired=res["retired"], skipped=res["skipped"])
+                done.append(res)
+        return done
 
     # ---------- seed ----------
     def load_seed(self, path: Path = SEED_FILE) -> None:
@@ -134,6 +156,7 @@ class FrimeApp:
                         "kb_share_pct": round(100 * kb_answers / (kb_answers + model_answers))
                         if kb_answers + model_answers else None},
             "pending_kb": len(self.kb.list("pending")),
+            "manuals": len(self.manuals.list("active")),
             "approved_kb": len(self.kb.list("approved")),
             "open_gaps": len(self.kb.gaps("open")),
             "status_counts": {r["status"]: r["n"] for r in c.execute(

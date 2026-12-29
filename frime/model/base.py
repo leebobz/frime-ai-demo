@@ -1,6 +1,6 @@
-"""The one seam between FRIME AI and the model.
+"""The one seam between SoDesk and the model.
 
-FRIME AI only calls the model when its own knowledge base has no good answer.
+SoDesk only calls the model when its own knowledge base has no good answer.
 Everything else (search, triage, routing, tickets, approvals, guardrails, the
 audit log) is plain code, so swapping Claude for another model means one new
 adapter and nothing else.
@@ -20,9 +20,12 @@ class ModelError(Exception):
 class FallbackRequest:
     question: str            # already redacted
     lang: str                # en / ceb / tl
-    category: str            # FRIME AI's triage guess
+    category: str            # SoDesk's triage guess
     near_misses: list[dict] = field(default_factory=list)  # partial KB hits, for context
     history: list[dict] = field(default_factory=list)      # recent turns: {"speaker","text"}
+    # Short, already-filtered excerpts from KB articles and manuals: {"source","title","text"}.
+    # Bounded in size by SoDesk (FRIME_KB_SNIPPET_*), never whole manuals.
+    snippets: list[dict] = field(default_factory=list)
 
 
 class ModelAdapter(Protocol):
