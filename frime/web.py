@@ -29,18 +29,24 @@ from .guardrails import IDENTITY_METHODS, redact_secrets
 from .kbimport import import_text
 from .manuals import FileResult
 from .roster import Denied, NotFound
+from .tickets import PHOTO_MAX_BYTES, PHOTO_MAX_COUNT
 
 BODY_LIMIT = 64_000
 IMPORT_LIMIT = 1_100_000
+PHOTO_LIMIT = PHOTO_MAX_BYTES * 4 // 3 + 1_000      # base64 JSON; under nginx's default 1 MB
+PHOTO_PATH = re.compile(r"/api/tickets/(MIS-\d{4}-\d{4})/photos(?:/(\d{1,9})(/remove)?)?",
+                        re.IGNORECASE)
 
 
 def body_limit(app: FrimeApp, method: str, path: str) -> int:
     """Most bytes a request body may have: manual uploads (base64 JSON) and
-    imports are bigger than everything else."""
+    imports and ticket photos are bigger than everything else."""
     if method == "POST" and path == "/api/kb/manuals":
         return int(getattr(app.settings, "manual_max_mb", 20) * 1024 * 1024 * 4 / 3) + 64_000
     if method == "POST" and path == "/api/kb/import":
         return IMPORT_LIMIT
+    if method == "POST" and PHOTO_PATH.fullmatch(path):
+        return PHOTO_LIMIT
     return BODY_LIMIT
 
 PAGE = (Path(__file__).parent / "static" / "index.html")
@@ -85,7 +91,17 @@ def meta(app: FrimeApp) -> dict:
         "product": PRODUCT_NAME,
         "product_full": PRODUCT_FULL,
         "manual_max_mb": getattr(app.settings, "manual_max_mb", 20),
+        "photo_max_bytes": PHOTO_MAX_BYTES,
+        "photo_max_count": PHOTO_MAX_COUNT,
     }
+
+
+def b64_data(body: dict) -> bytes:
+    """The file in an upload's JSON body."""
+    try:
+        return base64.b64decode(str(body.get("data") or ""), validate=True)
+    except (binascii.Error, ValueError):
+        raise ValueError("The file did not arrive in one piece; try the upload again.")
 
 
 def route(app: FrimeApp, method: str, path: str, q: dict, person_id: str, body: dict):
@@ -123,11 +139,7 @@ def route(app: FrimeApp, method: str, path: str, q: dict, person_id: str, body: 
     if path == "/api/kb/manuals" and method == "POST":
         if not me.is_mis:
             raise Denied("Only MIS staff can upload manuals.")
-        try:
-            data = base64.b64decode(str(body.get("data") or ""), validate=True)
-        except (binascii.Error, ValueError):
-            raise ValueError("The file did not arrive in one piece; try the upload again.")
-        man = M.upload(me, data, str(body.get("filename") or ""), str(body.get("title") or ""),
+        man = M.upload(me, b64_data(body), str(body.get("filename") or ""), str(body.get("title") or ""),
                        str(body.get("model") or ""), str(body.get("property") or ""),
                        str(body.get("tags") or ""), str(body.get("department") or "MIS"),
                        check_property=K.check_property)
@@ -216,6 +228,17 @@ def route(app: FrimeApp, method: str, path: str, q: dict, person_id: str, body: 
     if path == "/api/queue":
         return T.queue(me, q.get("status", "active") or None, q.get("property") or None,
                        q.get("assigned") or None)
+    m = PHOTO_PATH.fullmatch(path)
+    if m:
+        no, pid, remove = m.groups()
+        if method == "POST" and not pid:
+            return T.add_photo(no, me, b64_data(body))
+        if method == "GET" and pid and not remove:
+            data, name = T.photo(no, int(pid), me)
+            return FileResult(data, name, "image/jpeg")
+        if method == "POST" and remove:
+            return T.remove_photo(no, int(pid), me)
+        raise NotFound(f"No such endpoint {method} {path}.")
     m = re.fullmatch(r"/api/tickets/(MIS-\d{4}-\d{4})(?:/(\w+))?", path, re.IGNORECASE)
     if m:
         no, action = m.groups()

@@ -67,6 +67,10 @@ CREATE TABLE IF NOT EXISTS ticket_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL REFERENCES tickets(id),
   ts TEXT NOT NULL, actor_id TEXT NOT NULL, kind TEXT NOT NULL,
   internal INTEGER NOT NULL DEFAULT 0, body TEXT NOT NULL DEFAULT '', meta TEXT NOT NULL DEFAULT '{}');
+CREATE TABLE IF NOT EXISTS ticket_photos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, ticket_id INTEGER NOT NULL REFERENCES tickets(id),
+  uploaded_by TEXT NOT NULL, uploaded_at TEXT NOT NULL, size INTEGER NOT NULL,
+  content BLOB, removed_by TEXT, removed_at TEXT);
 CREATE TABLE IF NOT EXISTS chat_log (
   id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL, ts TEXT NOT NULL,
   person_id TEXT NOT NULL, speaker TEXT NOT NULL, text TEXT NOT NULL,
@@ -83,6 +87,7 @@ CREATE TABLE IF NOT EXISTS audit (
   event TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}');
 CREATE INDEX IF NOT EXISTS ix_tickets_status ON tickets(status);
 CREATE INDEX IF NOT EXISTS ix_events_ticket ON ticket_events(ticket_id);
+CREATE INDEX IF NOT EXISTS ix_photos_ticket ON ticket_photos(ticket_id);
 CREATE INDEX IF NOT EXISTS ix_chunks_manual ON kb_chunks(manual_id);
 """
 

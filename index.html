@@ -75,6 +75,9 @@ label.f{display:block;margin:10px 0 4px;font-size:12px;color:var(--muted)}
 .f2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
 details.card>summary{cursor:pointer;font-weight:600}
 input[type=file]{max-width:100%}
+.phs{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0}
+.ph{margin:0;width:128px}.ph img,.ph .wait{display:block;width:128px;height:128px;object-fit:cover;border:1px solid var(--line);border-radius:8px;background:var(--soft)}
+.ph figcaption{font-size:12px;color:var(--muted);margin:4px 0;overflow-wrap:anywhere}
 [aria-invalid="true"]{border-color:var(--p1);outline:1px solid var(--p1)}
 /* ---- phones and tablets (touch, or a narrow window): FR-95, FR-97, FR-99 ---- */
 @media (max-width:900px),(pointer:coarse){
@@ -195,7 +198,9 @@ window.frimeReady.then(() => document.getElementById("boot").remove())
       <div><label class="f">Category (optional, SoDesk can decide)</label><select id="nt_cat" class="full"></select></div>
       <div><label class="f">Property (optional, default is yours)</label><select id="nt_prop" class="full"></select></div>
     </div>
-    <button class="b" id="nt_go">Submit ticket</button>
+    <label class="f">Photo or screenshot of the problem (optional)</label>
+    <div class="phbox" id="nt_photos"></div>
+    <div style="margin-top:12px"><button class="b" id="nt_go">Submit ticket</button></div>
   </div>
 </section>
 
@@ -305,12 +310,15 @@ async function sendChat(t,askAI){bubble("me",t);const r=await run(()=>api("/api/
 function chatExtras(r){const log=$("#chatlog");const box=document.createElement("div");box.className="kbx";
   (r.manuals||[]).forEach(m=>{const b=document.createElement("button");b.className="g";b.textContent=`Open manual: ${m.title}`;b.onclick=()=>openManual(m.man_no);box.appendChild(b)});
   if(r.source==="kb")[["Fixed na","okay na"],["Still not fixed: open ticket","still not fixed"],["Ask AI","Ask AI",1]].forEach(([l,t,ai])=>{const b=document.createElement("button");b.className="g";b.textContent=l;b.onclick=()=>{box.remove();sendChat(t,ai)};box.appendChild(b)});
+  const tk=r.ticket;if(tk&&tk.requester_id===ME.person_id&&["open","in_progress","waiting"].includes(tk.status)){const d=document.createElement("div");d.className="phbox";box.appendChild(d);
+    photoPicker(d,async fs=>{const n=await sendPhotos(tk.number,fs);if(n)bubble("bot",`${n===1?"Photo":n+" photos"} added to ${tk.number}. MIS can see ${n===1?"it":"them"} on the ticket.`)},"Add a photo to "+tk.number)}
   if(box.children.length){log.appendChild(box);log.scrollTop=log.scrollHeight}}
+async function fileURL(path){let blob;if(window.frimeBridge){const x=await window.frimeBridge("GET",path,ME.person_id,"");if(x.status>=400)throw new Error(x.body.error||x.status);
+      const bin=atob(x.body.file),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);blob=new Blob([u],{type:x.body.content_type})}
+    else{const f=await fetch(path,{headers:{"X-Person":ME.person_id}});if(!f.ok){let m=f.status;try{m=(await f.json()).error}catch(e){}throw new Error(m)}blob=await f.blob()}
+    return URL.createObjectURL(blob)}
 async function openManual(no){const w=window.open("","_blank");
-  const r=await run(async()=>{let blob;if(window.frimeBridge){const x=await window.frimeBridge("GET",`/api/kb/manuals/${no}/file`,ME.person_id,"");if(x.status>=400)throw new Error(x.body.error||x.status);
-      const bin=atob(x.body.file),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);blob=new Blob([u],{type:"application/pdf"})}
-    else{const f=await fetch(`/api/kb/manuals/${no}/file`,{headers:{"X-Person":ME.person_id}});if(!f.ok){let m=f.status;try{m=(await f.json()).error}catch(e){}throw new Error(m)}blob=await f.blob()}
-    return URL.createObjectURL(blob)});
+  const r=await run(()=>fileURL(`/api/kb/manuals/${no}/file`));
   if(!r){if(w)w.close();return}
   if(w)w.location=r;else{const a=document.createElement("a");a.href=r;a.download=no+".pdf";a.click()}
   setTimeout(()=>URL.revokeObjectURL(r),120000)}
@@ -318,7 +326,46 @@ $("#chatq").addEventListener("focus",()=>{if(PHONE())setTimeout(()=>$("#chatf").
 $("#chatf").onsubmit=e=>{e.preventDefault();const t=$("#chatq").value.trim();if(t){$("#chatq").value="";sendChat(t)}};
 SAMPLES.forEach(q=>{const b=document.createElement("button");b.className="g";b.textContent=q;b.onclick=()=>sendChat(q);$("#chips").appendChild(b)});
 
+/* ---------- photos ----------
+   Every picture is redrawn here as a JPEG under META.photo_max_bytes: uploads stay small on
+   phone data, HEIC turns into JPEG where the browser can open it, and the location saved
+   inside a phone photo is left out. */
+const canvasBlob=(c,q)=>new Promise(ok=>c.toBlob(ok,"image/jpeg",q));
+async function shrinkPhoto(f){const url=URL.createObjectURL(f);
+  try{const im=new Image();im.src=url;
+    try{await im.decode()}catch(e){throw new Error("This file can't be opened as a photo here. Try a screenshot of it, or a JPG or PNG.")}
+    const w=im.naturalWidth,h=im.naturalHeight;
+    for(const px of [4e6,2.5e6,1.5e6,8e5]){const k=Math.min(1,Math.sqrt(px/(w*h))),c=document.createElement("canvas");
+      c.width=Math.max(1,Math.round(w*k));c.height=Math.max(1,Math.round(h*k));const g=c.getContext("2d");
+      g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);
+      for(const q of [.88,.75,.6]){const b=await canvasBlob(c,q);if(b&&b.size<=META.photo_max_bytes)return b}}
+    throw new Error("This photo is too large to send. Try a screenshot of it.")}
+  finally{URL.revokeObjectURL(url)}}
+/* An "add photo" button with the password reminder. onfiles gets the picked or pasted files. */
+function photoPicker(box,onfiles,label="Add photo or screenshot"){
+  box.innerHTML=`<button type="button" class="g">${esc(label)}</button><input type="file" accept="image/*" multiple hidden>
+  <p class="small pwnote" role="note"><b>Cover passwords, PINs and guest details first.</b> SoDesk can't hide what is inside a photo. <span class="muted">Taboni una ang password, PIN ug detalye sa guest.</span></p>`;
+  const b=box.querySelector("button"),i=box.querySelector("input");b.onclick=()=>i.click();
+  box.addPhotos=fs=>run(async()=>{if(b.disabled)return;b.disabled=true;b.textContent="Adding...";try{await onfiles(fs)}finally{b.disabled=false;b.textContent=label}});
+  i.onchange=()=>{const fs=[...i.files];i.value="";if(fs.length)box.addPhotos(fs)}}
+/* Upload one by one; what was already sent stays on the ticket if a later one fails. */
+async function sendPhotos(no,files,done){let n=0;
+  for(const f of files){try{const b=f.ready?f.blob:await shrinkPhoto(f);
+      const t=await api(`/api/tickets/${no}/photos`,{body:{data:String(await readFile(b,true)).split(",")[1]||""}});n++;if(done)done(t)}
+    catch(e){toast(`${n} of ${files.length} photos added to ${no}. ${e.message}`);break}}
+  return n}
+document.addEventListener("paste",e=>{const d=e.clipboardData;if(!d||[...d.types].includes("text/plain"))return;
+  const fs=[...d.files].filter(f=>f.type.startsWith("image/")),bs=[...document.querySelectorAll("section.on .phbox")],b=bs[bs.length-1];
+  if(fs.length&&b&&b.addPhotos){e.preventDefault();b.addPhotos(fs)}});
+
 /* ---------- new ticket ---------- */
+let NT_PHOTOS=[];
+function ntPhotos(){$("#nt_thumbs").innerHTML=NT_PHOTOS.map((p,i)=>`<figure class="ph"><img src="${p.url}" alt="Photo ${i+1} to attach"><button type="button" class="g" data-i="${i}">Remove</button></figure>`).join("");
+  document.querySelectorAll("#nt_thumbs [data-i]").forEach(b=>b.onclick=()=>{URL.revokeObjectURL(NT_PHOTOS.splice(+b.dataset.i,1)[0].url);ntPhotos()})}
+function ntClearPhotos(){NT_PHOTOS.forEach(p=>URL.revokeObjectURL(p.url));NT_PHOTOS=[];ntPhotos()}
+photoPicker($("#nt_photos"),async fs=>{for(const f of fs){if(NT_PHOTOS.length>=META.photo_max_count)throw new Error(`Up to ${META.photo_max_count} photos per ticket.`);
+  const blob=await shrinkPhoto(f);NT_PHOTOS.push({ready:true,blob,url:URL.createObjectURL(blob)});ntPhotos()}});
+$("#nt_photos").insertAdjacentHTML("afterbegin",'<div class="phs" id="nt_thumbs"></div>');
 function fillContact(){if(typeof ntClear==="function")ntClear();$("#nt_cname").value=ME?ME.name:"";$("#nt_cnum").value=ME&&ME.contact?ME.contact:""}
 const NT_FIELDS=[[/contact person/i,"#nt_cname"],[/contact number/i,"#nt_cnum"],[/describe the problem/i,"#nt_subject"]];
 function ntClear(){document.querySelectorAll("#newt [aria-invalid]").forEach(e=>{e.removeAttribute("aria-invalid");e.removeAttribute("aria-describedby")});document.querySelectorAll("#newt .err").forEach(e=>e.remove())}
@@ -326,17 +373,18 @@ function ntMark(msg){const f=NT_FIELDS.find(([re])=>re.test(msg));if(!f)return;c
   el.setAttribute("aria-invalid","true");const p=document.createElement("p");p.className="err";p.id=el.id+"_err";p.setAttribute("role","alert");p.textContent=msg;
   el.setAttribute("aria-describedby",p.id);el.after(p);el.focus({preventScroll:true});el.scrollIntoView({block:"center"})}
 ["#nt_subject","#nt_desc","#nt_cname","#nt_cnum"].forEach(s=>$(s).addEventListener("input",()=>{const e=$(s);if(e.getAttribute("aria-invalid")){e.removeAttribute("aria-invalid");e.removeAttribute("aria-describedby");const p=$(s+"_err");if(p)p.remove()}}));
-$("#nt_go").onclick=()=>run(async()=>{ntClear();const t=await api("/api/tickets",{body:{subject:$("#nt_subject").value,description:$("#nt_desc").value,
+$("#nt_go").onclick=()=>run(async()=>{ntClear();$("#nt_go").disabled=true;try{const t=await api("/api/tickets",{body:{subject:$("#nt_subject").value,description:$("#nt_desc").value,
   location:$("#nt_loc").value,asset_tag:$("#nt_tag").value,category:$("#nt_cat").value,property:$("#nt_prop").value,
   contact_name:$("#nt_cname").value,contact_number:$("#nt_cnum").value}}).catch(e=>{ntMark(e.message);throw e});
   ["#nt_subject","#nt_desc","#nt_loc","#nt_tag"].forEach(s=>$(s).value="");fillContact();
-  toast(`Ticket ${t.number} opened (${t.priority_name}). Assigned to ${t.assignee_name}.`);show("mine");showTicket(t.number,"#minedetail")});
+  toast(`Ticket ${t.number} opened (${t.priority_name}). Assigned to ${t.assignee_name}.`);
+  await sendPhotos(t.number,NT_PHOTOS);ntClearPhotos();show("mine");showTicket(t.number,"#minedetail")}finally{$("#nt_go").disabled=false}});
 
 /* ---------- lists ---------- */
 function ticketTable(list,target,detail){
   if(!list.length){$(target).innerHTML=`<p class="muted">No tickets.</p>`;return}
   $(target).innerHTML=`<table class="tix"><tr class="hd"><th>Ticket</th><th>Priority</th><th>Subject</th><th>Property</th><th>Status</th><th>With</th><th>Opened</th></tr>`+
-  list.map(t=>`<tr class="click" data-no="${esc(t.number)}"><td><b>${esc(t.number)}</b></td><td>${pri(t.priority)}</td><td>${esc(t.subject)}<br><span class="muted small">${esc(catName(t.category))}</span></td>
+  list.map(t=>`<tr class="click" data-no="${esc(t.number)}"><td><b>${esc(t.number)}</b></td><td>${pri(t.priority)}</td><td>${esc(t.subject)}<br><span class="muted small">${esc(catName(t.category))}${t.photo_count?` · ${t.photo_count} photo${t.photo_count>1?"s":""}`:""}</span></td>
   <td data-label="Property">${esc(t.property)}</td><td>${st(t.status)} ${t.attend_overdue?'<div class="late">not attended, past SLA</div>':""}${!t.attend_overdue&&t.resolve_overdue?'<div class="late">past resolve SLA</div>':""}</td>
   <td data-label="With">${esc(t.assignee_name)}</td><td data-label="Opened">${fmt(t.created_at)}</td></tr>`).join("")+`</table>`;
   document.querySelectorAll(target+" tr.click").forEach(r=>r.onclick=()=>showTicket(r.dataset.no,detail))}
@@ -349,8 +397,20 @@ $("#qgo").onclick=loadQueue;$("#qstatus").onchange=loadQueue;$("#qprop").onchang
 const PHONE=()=>window.matchMedia&&matchMedia("(max-width:640px)").matches;
 async function showTicket(no,target){const t=await run(()=>api("/api/tickets/"+no));if(!t)return;renderTicket(t,target);
   if(PHONE())$(target).scrollIntoView({block:"start"})}
+/* Pictures already fetched, so a refresh of the ticket doesn't load (and log) them again. */
+const PHOTO_URLS=new Map();
+function clearPhotoCache(){PHOTO_URLS.forEach(p=>p.then(u=>URL.revokeObjectURL(u),()=>{}));PHOTO_URLS.clear()}
+const historyHTML=t=>t.events.map(e=>`<div class="ev ${e.internal?"int":""}"><span class="k">${fmt(e.ts)} · ${esc(e.kind.replace("_"," "))}${e.internal?" · internal (MIS only)":""}</span><br><b>${esc(e.actor)}</b> ${esc(e.body)}</div>`).join("");
+/* Photos and history refresh on their own, so a half-typed comment or fix is kept. */
+function renderPhotos(t,box){const el=box.querySelector(".tphotos");
+  box.querySelector(".hist").innerHTML=historyHTML(t);
+  el.innerHTML=t.photos.map((p,i)=>`<figure class="ph" data-p="${p.id}"><div class="wait"></div><figcaption>${esc(p.by)} · ${fmt(p.ts)}</figcaption>${p.can_remove?'<button type="button" class="g">Remove</button>':""}</figure>`).join("");
+  el.querySelectorAll(".ph").forEach((f,i)=>{const id=f.dataset.p,path=`/api/tickets/${t.number}/photos/${id}`;
+    if(!PHOTO_URLS.has(id))PHOTO_URLS.set(id,fileURL(path));
+    PHOTO_URLS.get(id).then(u=>{const a=document.createElement("a");a.href=u;a.target="_blank";a.title="Open full size";const im=document.createElement("img");im.src=u;im.alt=`Photo ${i+1} on ${t.number}`;a.append(im);f.querySelector(".wait").replaceWith(a)})
+      .catch(e=>{PHOTO_URLS.delete(id);f.querySelector(".wait").textContent=e.message});
+    const b=f.querySelector("button");if(b)b.onclick=()=>run(async()=>{b.disabled=true;try{const nt=await api(path+"/remove",{body:{}});const u=PHOTO_URLS.get(id);PHOTO_URLS.delete(id);if(u)u.then(URL.revokeObjectURL,()=>{});renderPhotos(nt,box);toast("Photo removed.")}finally{b.disabled=false}})})}
 function renderTicket(t,target){const mis=ME.role!=="staff";const open=["open","in_progress","waiting"].includes(t.status);
-  const ev=t.events.map(e=>`<div class="ev ${e.internal?"int":""}"><span class="k">${fmt(e.ts)} · ${esc(e.kind.replace("_"," "))}${e.internal?" · internal (MIS only)":""}</span><br><b>${esc(e.actor)}</b> ${esc(e.body)}</div>`).join("");
   let actions="";
   if(mis&&open){actions+=`<h3>MIS actions</h3><div class="row">
     <button class="g" data-a="attend">Attend</button><button class="g" data-a="waiting">Set waiting</button>
@@ -378,10 +438,13 @@ function renderTicket(t,target){const mis=ME.role!=="staff";const open=["open","
   </div>
   ${mis?`<p class="small muted">Triage: ${esc(t.triage_reason)}</p>`:""}
   <p class="steps">${esc(t.description)}</p>${t.resolution?`<p><b>Resolution:</b> ${esc(t.resolution)}</p>`:""}
-  <h3>History</h3>${ev}
+  <h3>Photos</h3><div class="phs tphotos"></div><div class="phbox"></div>
+  <h3>History</h3><div class="hist"></div>
   <div class="row" style="margin-top:8px"><input id="cm" placeholder="Add a comment" style="flex:1">${mis?'<label class="small"><input type="checkbox" id="cmi"> internal</label>':""}<button class="g" data-a="comment">Comment</button></div>
   ${actions}</div>`;
-  const box=$(target);const tokb=box.querySelector("#tokb");if(tokb)tokb.onchange=()=>{box.querySelector("#kbf").style.display=tokb.checked?"block":"none";const s=box.querySelector("#kbs");if(!s.value)s.value=box.querySelector("#res").value};
+  const box=$(target);renderPhotos(t,box);
+  photoPicker(box.querySelector(".phbox"),async fs=>{const n=await sendPhotos(t.number,fs,nt=>renderPhotos(nt,box));if(n===fs.length)toast(`${n===1?"Photo":n+" photos"} added to ${t.number}.`)});
+  const tokb=box.querySelector("#tokb");if(tokb)tokb.onchange=()=>{box.querySelector("#kbf").style.display=tokb.checked?"block":"none";const s=box.querySelector("#kbs");if(!s.value)s.value=box.querySelector("#res").value};
   box.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>run(async()=>{const a=b.dataset.a;const v=s=>box.querySelector(s)?.value;let body={};
     if(a==="comment")body={body:v("#cm"),internal:!!box.querySelector("#cmi")?.checked};
     if(a==="assign")body={to:v("#asg")};
@@ -458,7 +521,7 @@ async function loadAudit(){const a=await run(()=>api("/api/audit?n=80"));if(!a)r
   $("#nt_cat").innerHTML=opt(META.categories,"Let SoDesk decide");$("#nt_prop").innerHTML=opt(META.properties,"My property");$("#qprop").innerHTML=opt(META.properties,"All properties");
   $("#man_prop").innerHTML=opt(META.properties,"All sites");$("#manmax").textContent=META.manual_max_mb;
   const pick=()=>{ME=META.people.find(p=>p.person_id===$("#who").value);SESSION=null;$("#chatlog").innerHTML="";bubble("bot",`Hi! I'm SoDesk, the Solea Help Desk. Tell me what's wrong, in English, Bisaya or Taglish. I'll try the known fixes first, then open a ticket if needed.`);
-    ["#minedetail","#qdetail","#kbart","#kbhits","#kbedit","#kbnewf","#kbimprep"].forEach(s=>$(s).innerHTML="");fillContact();buildNav()};
+    ["#minedetail","#qdetail","#kbart","#kbhits","#kbedit","#kbnewf","#kbimprep"].forEach(s=>$(s).innerHTML="");fillContact();ntClearPhotos();clearPhotoCache();buildNav()};
   $("#who").onchange=pick;pick()})();
 </script>
 </body>

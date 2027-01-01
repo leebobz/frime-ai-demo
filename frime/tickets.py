@@ -23,6 +23,11 @@ from .triage import PRIORITY_NAMES, SLA, due_times, route, triage
 
 OPEN_STATES = ("open", "in_progress", "waiting")
 STAFF_REOPEN_DAYS = 7
+# Photos on a ticket. The page shrinks every picture to a JPEG under this size before it
+# sends it, one photo per request. As base64 that stays under 1 MB, nginx's default body
+# limit, so photos need no nginx change on the server.
+PHOTO_MAX_BYTES = 700 * 1024
+PHOTO_MAX_COUNT = 10
 
 
 # "local 1101", "ext. 2301", "0917 123 4567", "+63 917 123 4567", "(032) 236-1234",
@@ -252,6 +257,64 @@ class TicketService:
         self.audit.log("ticket.contact_added", person.person_id, person.role, number=t["number"])
         return self.view(t["number"], person)
 
+    # ---------- photos ----------
+    # Seen by whoever can see the ticket: the person who filed it, and MIS. They are
+    # never sent to the AI. The password filter can't read a picture, so the page asks
+    # people to cover passwords, and a photo can be removed, which erases the picture.
+    def _photo_count(self, ticket_id: int) -> int:
+        return self.conn.execute("SELECT COUNT(*) FROM ticket_photos WHERE ticket_id=?"
+                                 " AND removed_at IS NULL", (ticket_id,)).fetchone()[0]
+
+    def _photo(self, number: str, photo_id: int, person: Person) -> tuple[sqlite3.Row, sqlite3.Row]:
+        t = self._row(number)
+        if not self._can_view(t, person):
+            raise Denied("You can only see photos on your own tickets.")
+        p = self.conn.execute("SELECT * FROM ticket_photos WHERE id=? AND ticket_id=?"
+                              " AND removed_at IS NULL", (photo_id, t["id"])).fetchone()
+        if p is None:
+            raise NotFound("That photo is no longer on the ticket.")
+        return t, p
+
+    def add_photo(self, number: str, person: Person, data: bytes) -> dict:
+        t = self._row(number)
+        if not self._can_view(t, person):
+            raise Denied("You can only add photos to your own tickets.")
+        if not data:
+            raise ValueError("The photo is empty.")
+        if len(data) > PHOTO_MAX_BYTES:
+            raise ValueError(f"The photo is larger than {PHOTO_MAX_BYTES // 1024} KB.")
+        if not (data.startswith(b"\xff\xd8\xff") and data.endswith(b"\xff\xd9")):
+            raise ValueError("Only photos can be added (JPEG).")
+        if self._photo_count(t["id"]) >= PHOTO_MAX_COUNT:
+            raise Denied(f"A ticket can have up to {PHOTO_MAX_COUNT} photos.")
+        pid = self.conn.execute(
+            "INSERT INTO ticket_photos (ticket_id,uploaded_by,uploaded_at,size,content)"
+            " VALUES (?,?,?,?,?)", (t["id"], person.person_id, self._now(), len(data),
+                                    sqlite3.Binary(data))).lastrowid
+        self._event(t["id"], person.person_id, "photo", "Added a photo.", photo=pid)
+        self.conn.commit()
+        self.audit.log("ticket.photo_added", person.person_id, person.role, number=t["number"],
+                       photo=pid, size=len(data))
+        return self.view(t["number"], person)
+
+    def photo(self, number: str, photo_id: int, viewer: Person) -> tuple[bytes, str]:
+        t, p = self._photo(number, photo_id, viewer)
+        self.audit.log("ticket.photo_viewed", viewer.person_id, viewer.role, number=t["number"],
+                       photo=photo_id)
+        return bytes(p["content"]), f"{t['number']}-photo-{photo_id}.jpg"
+
+    def remove_photo(self, number: str, photo_id: int, person: Person) -> dict:
+        t, p = self._photo(number, photo_id, person)
+        if not (person.is_mis or p["uploaded_by"] == person.person_id):
+            raise Denied("Only the person who added a photo, or MIS, can remove it.")
+        self.conn.execute("UPDATE ticket_photos SET content=NULL, removed_by=?, removed_at=?"
+                          " WHERE id=?", (person.person_id, self._now(), photo_id))
+        self._event(t["id"], person.person_id, "photo", "Removed a photo.", photo=photo_id)
+        self.conn.commit()
+        self.audit.log("ticket.photo_removed", person.person_id, person.role, number=t["number"],
+                       photo=photo_id)
+        return self.view(t["number"], person)
+
     def _contact(self, requester: Person, channel: str, name: str | None,
                  number: str | None) -> tuple[str, str]:
         """Who the tech meets on site. The name is required on the ticket form and the
@@ -282,6 +345,12 @@ class TicketService:
         d = self._summary(t)
         evs = self.conn.execute(
             "SELECT * FROM ticket_events WHERE ticket_id=? ORDER BY id", (t["id"],))
+        d["photos"] = [
+            {"id": p["id"], "by": self._name(p["uploaded_by"]), "ts": p["uploaded_at"],
+             "can_remove": viewer.is_mis or p["uploaded_by"] == viewer.person_id}
+            for p in self.conn.execute(
+                "SELECT id,uploaded_by,uploaded_at FROM ticket_photos"
+                " WHERE ticket_id=? AND removed_at IS NULL ORDER BY id", (t["id"],))]
         d["events"] = [
             {"ts": e["ts"], "actor": self._name(e["actor_id"]), "actor_id": e["actor_id"],
              "kind": e["kind"], "body": e["body"], "internal": bool(e["internal"]),
@@ -294,6 +363,7 @@ class TicketService:
         d["assignee_name"] = self._name(t["assigned_to"])
         d["requester_name"] = self._name(t["requester_id"])
         d["priority_name"] = PRIORITY_NAMES[t["priority"]]
+        d["photo_count"] = self._photo_count(t["id"])
         now = self.clock()
         d["attend_overdue"] = (t["first_attended_at"] is None and t["status"] in OPEN_STATES
                                and now > datetime.fromisoformat(t["attend_due"]))
