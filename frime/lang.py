@@ -218,6 +218,11 @@ LINES = {
         "ceb": "Urgent ni. Palihug tawagi pud dayon ang MIS, kay dili pa maka-send ug alert ang {product}.",
         "tl": "Urgent ito. Pakitawagan din agad ang MIS, dahil hindi pa nakakapagpadala ng alert ang {product}.",
     },
+    "if_everyone": {
+        "en": "If everyone is affected, call MIS now.",
+        "ceb": "Kung tanan apektado, tawagi dayon ang MIS.",
+        "tl": "Kung lahat ay apektado, tawagan agad ang MIS.",
+    },
     "urgent_fixed": {
         "en": "Good to hear it's working. I noted that on {number} so MIS can check and close it.",
         "ceb": "Nindot nga okay na. Gi-note nako sa {number} aron ma-check ug ma-close sa MIS.",

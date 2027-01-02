@@ -28,7 +28,7 @@ from .kb import KnowledgeBase
 from .lang import concepts, detect, fold, line, raw_tokens
 from .manuals import ManualStore
 from .model import FallbackRequest, ModelAdapter, ModelError
-from .outage import system_down
+from .outage import about_system, system_down
 from .roster import Denied, NotFound, Person
 from .tickets import TicketService, valid_contact_number
 from .triage import classify_category, triage
@@ -236,7 +236,17 @@ class Frime:
         self.conn.commit()
         s.history.append({"speaker": "employee" if speaker == "user" else PRODUCT_NAME, "text": text})
 
+    @staticmethod
+    def _needs_everyone_line(s: Session, source: str, extra: dict) -> bool:
+        t = extra.get("ticket")
+        if source == "ticket" and t:
+            return t["priority"] != "P1" and about_system(t["description"], t["category"])
+        answered = source in ("kb", "model", "model_error") or "category" in extra
+        return answered and about_system(s.issue[-1] if s.issue else "", extra.get("category"))
+
     def _reply(self, s: Session, person: Person, text: str, source: str, **extra) -> dict:
+        if self._needs_everyone_line(s, source, extra):
+            text += "\n\n" + line("if_everyone", s.lang)
         self._log(s, "frime", text, source, extra.get("kb_no"),
                   (extra.get("ticket") or {}).get("number"))
         self.audit.log("chat.answer", person.person_id, person.role, session=s.session_id,
@@ -557,7 +567,8 @@ class Frime:
                     mentions_secret(issue_text) and not password_help_question(issue_text)):
                 self.audit.log("model.skipped", person.person_id, person.role,
                                reason="secret_mentioned")
-                return self._reply(s, person, warn + line("password_no_ai", s.lang), "system")
+                return self._reply(s, person, warn + line("password_no_ai", s.lang), "system",
+                                   category=tri.category, priority=tri.priority)
             hits = self.kb.search(issue_text, property=tri.property)
             return self._model_fallback(s, person, issue_text, tri, hits, warn, article)
 

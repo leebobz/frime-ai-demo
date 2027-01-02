@@ -401,7 +401,7 @@ $("#nt_go").onclick=()=>run(async()=>{ntClear();$("#nt_go").disabled=true;try{co
   location:$("#nt_loc").value,asset_tag:$("#nt_tag").value,category:$("#nt_cat").value,property:$("#nt_prop").value,
   contact_name:$("#nt_cname").value,contact_number:$("#nt_cnum").value}}).catch(e=>{ntMark(e.message);throw e});
   ["#nt_subject","#nt_desc","#nt_loc","#nt_tag"].forEach(s=>$(s).value="");fillContact();
-  toast(`Ticket ${t.number} opened (${t.priority_name}). Assigned to ${t.assignee_name}.${t.call_mis?" "+t.call_mis:""}`,t.call_mis?12000:4200);
+  toast(`Ticket ${t.number} opened (${t.priority_name}). Assigned to ${t.assignee_name}.${t.call_mis||t.if_everyone?" "+(t.call_mis||t.if_everyone):""}`,t.call_mis?12000:t.if_everyone?7000:4200);
   await sendPhotos(t.number,NT_PHOTOS);ntClearPhotos();show("mine");await showTicket(t.number,"#minedetail");
   if(t.call_mis){await loadMine();const c=$("#minedetail .callmis");if(c)c.scrollIntoView({block:"center"})}}finally{$("#nt_go").disabled=false}});
 
@@ -453,7 +453,7 @@ function renderTicket(t,target){const mis=ME.role!=="staff";const open=["open","
   if(!mis&&t.status==="resolved")actions+=`<div class="row" style="margin-top:10px"><button class="b" data-a="confirm">Confirm it's fixed</button></div>`;
   if(["resolved","closed"].includes(t.status))actions+=`<div class="row" style="margin-top:10px"><input id="rr" placeholder="Why reopen?" style="flex:1"><button class="g" data-a="reopen">Reopen</button></div>`;
   $(target).innerHTML=`<div class="card" style="margin-top:16px"><div class="row"><b style="font-size:16px">${esc(t.number)}</b>${pri(t.priority)} ${st(t.status)} <span>${esc(t.subject)}</span></div>
-  ${t.call_mis?`<p class="callmis" role="alert">${esc(t.call_mis)}</p>`:""}
+  ${t.call_mis?`<p class="callmis" role="alert">${esc(t.call_mis)}</p>`:""}${t.if_everyone?`<p class="pwnote"><b>${esc(t.if_everyone)}</b></p>`:""}
   <div class="grid">
    <div><span>Requester</span>${esc(t.requester_name)} · ${esc(t.dept)}</div><div><span>Property</span>${esc(propName(t.property))}</div>
    <div><span>Location</span>${esc(t.location||"—")}</div><div><span>Asset tag</span>${esc(t.asset_tag||"—")}</div>

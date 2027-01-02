@@ -639,6 +639,14 @@ def _clauses(text: str) -> list[tuple[list[str], bool]]:
     return out
 
 
+def about_system(text: str, category: str | None = None) -> bool:
+    """OPERA or the POS comes up at all. Answers that are not a P1 then end with "If everyone
+    is affected, call MIS now", because staff will always find a wording the rules miss.
+    Menu and price updates are requests, so they don't need it."""
+    return category in ("opera", "pos") or category != "pos_menu" and any(
+        w in SYSTEMS for w in raw_tokens(text))
+
+
 def asks_about_the_past(text: str) -> bool:
     """"Why was the internet down for everyone last night?": nothing is down now, so many
     users alone doesn't make it urgent."""

@@ -19,6 +19,7 @@ from .config import PRODUCT_NAME
 from .guardrails import IDENTITY_METHODS, is_password_reset, redact_secrets
 from .kb import KnowledgeBase
 from .lang import detect, line
+from .outage import about_system
 from .roster import Denied, NotFound, Person, Roster
 from .triage import PRIORITY_NAMES, SLA, due_times, route, triage
 
@@ -368,9 +369,13 @@ class TicketService:
              "meta": json.loads(e["meta"])}
             for e in evs if viewer.is_mis or not e["internal"]]
         # Nobody is alerted yet, so whoever filed a P1 is asked to call until MIS attends (FR-102).
-        if (t["priority"] == "P1" and t["status"] == "open" and t["first_attended_at"] is None
+        if (t["status"] == "open" and t["first_attended_at"] is None
                 and viewer.person_id == t["requester_id"]):
-            d["call_mis"] = line("urgent_call", detect(f"{t['subject']}\n{t['description']}"))
+            text = f"{t['subject']}\n{t['description']}"
+            if t["priority"] == "P1":
+                d["call_mis"] = line("urgent_call", detect(text))
+            elif about_system(text, t["category"]):
+                d["if_everyone"] = line("if_everyone", detect(text))
         return d
 
     def _summary(self, t: sqlite3.Row) -> dict:
