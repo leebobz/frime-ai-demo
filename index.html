@@ -70,6 +70,7 @@ tr.click{cursor:pointer}tr.click:hover{background:var(--soft)}
 #toast{position:fixed;right:20px;bottom:20px;background:var(--ink);color:#fff;padding:10px 14px;border-radius:10px;display:none;max-width:420px}
 label.f{display:block;margin:10px 0 4px;font-size:12px;color:var(--muted)}
 .full{width:100%}
+.callmis{margin:12px 0;padding:12px 14px;border:2px solid #dc2626;border-radius:10px;background:#fef2f2;color:#991b1b;font-size:15px;font-weight:600}
 .pwnote{margin:8px 0 0;padding:6px 10px;border-left:3px solid #f59e0b;background:rgba(245,158,11,.08)}
 .tw{overflow-x:auto;-webkit-overflow-scrolling:touch}
 .msg,.steps{overflow-wrap:anywhere}
@@ -273,7 +274,7 @@ async function api(path,opts={}){
   const r=await fetch(path,{method,headers:{"Content-Type":"application/json","X-Person":person},
     body:opts.body?JSON.stringify(opts.body):undefined});
   const j=await r.json(); if(!r.ok) throw new Error(j.error||r.status); return j;}
-function toast(t){const e=$("#toast");e.textContent=t;e.style.display="block";clearTimeout(e._t);e._t=setTimeout(()=>e.style.display="none",4200)}
+function toast(t,ms=4200){const e=$("#toast");e.textContent=t;e.style.display="block";clearTimeout(e._t);e._t=setTimeout(()=>e.style.display="none",ms)}
 async function run(fn){try{return await fn()}catch(e){toast(e.message)}}
 const fmt=t=>t?esc(t.slice(0,16).replace("T"," ")):"—";
 const pri=p=>`<span class="pri ${esc(p)}">${esc(p)}</span>`;
@@ -400,8 +401,9 @@ $("#nt_go").onclick=()=>run(async()=>{ntClear();$("#nt_go").disabled=true;try{co
   location:$("#nt_loc").value,asset_tag:$("#nt_tag").value,category:$("#nt_cat").value,property:$("#nt_prop").value,
   contact_name:$("#nt_cname").value,contact_number:$("#nt_cnum").value}}).catch(e=>{ntMark(e.message);throw e});
   ["#nt_subject","#nt_desc","#nt_loc","#nt_tag"].forEach(s=>$(s).value="");fillContact();
-  toast(`Ticket ${t.number} opened (${t.priority_name}). Assigned to ${t.assignee_name}.`);
-  await sendPhotos(t.number,NT_PHOTOS);ntClearPhotos();show("mine");showTicket(t.number,"#minedetail")}finally{$("#nt_go").disabled=false}});
+  toast(`Ticket ${t.number} opened (${t.priority_name}). Assigned to ${t.assignee_name}.${t.call_mis?" "+t.call_mis:""}`,t.call_mis?12000:4200);
+  await sendPhotos(t.number,NT_PHOTOS);ntClearPhotos();show("mine");await showTicket(t.number,"#minedetail");
+  if(t.call_mis){await loadMine();const c=$("#minedetail .callmis");if(c)c.scrollIntoView({block:"center"})}}finally{$("#nt_go").disabled=false}});
 
 /* ---------- lists ---------- */
 function ticketTable(list,target,detail){
@@ -451,6 +453,7 @@ function renderTicket(t,target){const mis=ME.role!=="staff";const open=["open","
   if(!mis&&t.status==="resolved")actions+=`<div class="row" style="margin-top:10px"><button class="b" data-a="confirm">Confirm it's fixed</button></div>`;
   if(["resolved","closed"].includes(t.status))actions+=`<div class="row" style="margin-top:10px"><input id="rr" placeholder="Why reopen?" style="flex:1"><button class="g" data-a="reopen">Reopen</button></div>`;
   $(target).innerHTML=`<div class="card" style="margin-top:16px"><div class="row"><b style="font-size:16px">${esc(t.number)}</b>${pri(t.priority)} ${st(t.status)} <span>${esc(t.subject)}</span></div>
+  ${t.call_mis?`<p class="callmis" role="alert">${esc(t.call_mis)}</p>`:""}
   <div class="grid">
    <div><span>Requester</span>${esc(t.requester_name)} · ${esc(t.dept)}</div><div><span>Property</span>${esc(propName(t.property))}</div>
    <div><span>Location</span>${esc(t.location||"—")}</div><div><span>Asset tag</span>${esc(t.asset_tag||"—")}</div>

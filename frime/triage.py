@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from .lang import concepts, fold, raw_tokens
-from .outage import system_down
+from .outage import asks_about_the_past, system_down
 from .roster import Person, Roster
 
 # Concept words (after lang.concepts) that point to a category. First hit wins
@@ -168,7 +168,7 @@ def triage(conn: sqlite3.Connection, requester: Person, text: str,
     # Priority: start at P3, move with scope, urgency and request words.
     priority = 3
     is_down = bool(words & DOWN_WORDS)
-    if _many_users(text) and is_down:
+    if _many_users(text) and is_down and (down or not asks_about_the_past(text)):
         priority = 1
         reasons.append("many users affected and service down")
     elif down:

@@ -47,6 +47,15 @@ NOISE = {stem(w) for w in {
     "guest", "staff", "pag", "ug", "naman", "lang", "nalang", "gyud", "jud", "sir", "maam",
     "department", "dept", "kami", "amo", "among",
 }}
+# Which machine, not what is wrong with it. "Walay sound akong computer" is about sound, so
+# these words count for little in a match (FR-103). With nothing more specific than "not
+# working" beside them ("computer not working"), they count in full.
+DEVICE = {stem(w) for w in {"computer", "pc", "laptop", "desktop", "kompyuter"}}
+DEVICE_WEIGHT = 0.25
+JUST_BROKEN = {stem(w) for w in {
+    "no", "not", "di", "doesn't", "won't", "may", "on", "notworking", "working", "functioning",
+    "dead", "broken",
+}}
 
 
 def _limit(field: str, value: str) -> str:
@@ -357,9 +366,11 @@ class KnowledgeBase:
             fields.append(f)
             df.update(set().union(*[set(c) for c in f.values()]))
         n = len(docs)
+        specific = any(t not in DEVICE | JUST_BROKEN for t in q_terms)
 
         def idf(t: str) -> float:
-            return math.log(1 + n / (1 + df.get(t, 0)))
+            rare = math.log(1 + n / (1 + df.get(t, 0)))
+            return rare * DEVICE_WEIGHT if specific and t in DEVICE else rare
 
         total_weight = sum(idf(t) for t in q_terms)
         hits = []

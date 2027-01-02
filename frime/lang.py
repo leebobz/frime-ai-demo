@@ -63,6 +63,8 @@ SYNONYMS = {
     "pms": "opera",
     # power
     "kuryente": "power", "mo-on": "on", "mag-on": "on", "bumubukas": "on",
+    # sound
+    "tunog": "sound", "tingog": "sound", "audio": "sound",
     # misc
     "hang": "frozen", "nag-hang": "frozen", "freeze": "frozen", "stuck": "frozen",
     "password": "password", "pw": "password", "pass": "password",
@@ -210,6 +212,11 @@ LINES = {
         "en": "Thanks, I added the number to {number}. The tech will call you there.",
         "ceb": "Salamat, gidugang nako ang number sa {number}. Tawagan ka sa tech didto.",
         "tl": "Salamat, idinagdag ko ang number sa {number}. Tatawagan ka ng tech doon.",
+    },
+    "urgent_call": {
+        "en": "This is urgent. Please also call MIS now, because {product} does not send alerts yet.",
+        "ceb": "Urgent ni. Palihug tawagi pud dayon ang MIS, kay dili pa maka-send ug alert ang {product}.",
+        "tl": "Urgent ito. Pakitawagan din agad ang MIS, dahil hindi pa nakakapagpadala ng alert ang {product}.",
     },
     "urgent_fixed": {
         "en": "Good to hear it's working. I noted that on {number} so MIS can check and close it.",
