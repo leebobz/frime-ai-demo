@@ -123,7 +123,8 @@ class TicketService:
                location: str = "", asset_tag: str = "", category: str | None = None,
                property_code: str | None = None, channel: str = "portal",
                password_reset: bool | None = None, self_help: list[str] | None = None,
-               contact_name: str | None = None, contact_number: str | None = None) -> dict:
+               contact_name: str | None = None, contact_number: str | None = None,
+               urgent_line: str | None = None) -> dict:
         self._check_codes(category, property_code)
         contact_name, contact_number = self._contact(requester, channel, contact_name,
                                                      contact_number)
@@ -138,6 +139,13 @@ class TicketService:
         text = f"{subject}\n{description}"
         reset = is_password_reset(raw_text) if password_reset is None else password_reset
         tri = triage(self.conn, requester, raw_text, category, property_code, reset)
+        if urgent_line and not category and not reset:
+            # A chat can cover two problems: the urgent one decides who gets the ticket, so
+            # an internet outage after a paper jam doesn't go to the printer tech.
+            main = triage(self.conn, requester, urgent_line).category
+            if main not in ("other", tri.category):
+                tri.category = main
+                tri.reasons.append(f"category {main}: the urgent problem in this chat")
         assignee, route_reason = route(self.conn, self.roster, tri.category, tri.property,
                                        tri.priority)
         created = self.clock()

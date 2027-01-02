@@ -249,14 +249,32 @@ class Frime:
     def _open_ticket(self, s: Session, person: Person, password_reset: bool = False,
                      subject: str | None = None, contact_number: str | None = None) -> dict:
         description = "\n".join(s.issue)
+        urgent = None
         if subject is None:
-            subject = s.issue[0] if s.issue else "Chat request"
+            urgent = self._urgent_line(person, description)
+            subject = urgent or (s.issue[0] if s.issue else "Chat request")
         subject = subject.splitlines()[0][:80]
         t = self.tickets.create(person, subject, description, channel="chat",
                                 password_reset=password_reset, self_help=list(s.kb_tried),
-                                contact_number=contact_number)
+                                contact_number=contact_number, urgent_line=urgent)
         s.issue, s.kb_tried, s.last_kb = [], [], None
         return t
+
+    def _is_urgent(self, person: Person, text: str) -> bool:
+        return triage(self.conn, person, text).priority == "P1"
+
+    def _urgent_line(self, person: Person, description: str) -> str | None:
+        """The line that makes this chat urgent, so a P1 is not titled after an earlier
+        problem ("Mouse not working", then "POS down"). None when no line is urgent alone."""
+        # Filtered as a whole first: a password can be split over two messages, and the
+        # title must not show what the description hides.
+        for row in reversed(redact_secrets(description)[0].splitlines()):
+            if self._is_urgent(person, row):
+                if len(row) > 80:       # the title is cut at 80: start at the urgent sentence
+                    parts = [p.strip() for p in re.split(r"[.!?;]+\s+", row)]
+                    row = next((p for p in reversed(parts) if self._is_urgent(person, p)), row)
+                return row.strip()
+        return None
 
     def _ticket_text(self, s: Session, t: dict, key: str = "ticket_opened") -> str:
         return line(key, s.lang, number=t["number"], priority=t["priority_name"],
@@ -544,7 +562,13 @@ class Frime:
             return self._model_fallback(s, person, issue_text, tri, hits, warn, article)
 
         # 4. open ticket (also "not fixed" and the like)
-        if _has(text, OPEN_TICKET) or (not_fixed and (s.last_kb or s.issue)):
+        # An outage in the same message ("dili gihapon, down na ang POS") goes to step 7,
+        # which opens the ticket at once and asks them to call MIS.
+        wants_ticket = _has(text, OPEN_TICKET) or (not_fixed and (s.last_kb or s.issue))
+        if wants_ticket and self._is_urgent(person, "\n".join([*s.issue, text])):
+            if s.last_kb:
+                self.kb.feedback(s.last_kb, False, person.person_id)
+        elif wants_ticket:
             extra = [w for w in concepts(text) if w not in {"open", "ticket", "create", "file"}]
             if len(extra) >= 3:
                 s.issue.append(text)
