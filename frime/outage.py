@@ -14,6 +14,12 @@ words must be about the system: only filler may stand between the two. A system 
 freezes or is slow is also an outage when people can't serve guests ("POS keeps freezing,
 no one can order").
 
+When the exact phrases above don't match, a broader rule looks at the whole clause
+(FR-104): the system is named, and it stopped ("nag shutdown ang POS server"), people can't
+use it ("wala kaming magamit na POS"), or it is in trouble for everyone ("OPERA froze for
+everyone"). A clause that is also about a part, one device, one person, another thing, or
+only slowness doesn't count.
+
 When a message could mean either, it counts as an outage: a missed one costs more than an
 extra call. So "down ang OPERA ganina" (a while ago, maybe still) is P1, and a question is
 P1 too when the rest of the message shows it is happening now.
@@ -40,7 +46,7 @@ NOT_DOWN_BEFORE = {"slow", "slowed", "slowing", "scroll", "log", "write", "put",
                    "drop", "shut"}
 # Or a "not" and a "working" word: "dili na mo gana", "won't open", "hindi gumagana".
 NOT = {"not", "dili", "di", "ayaw", "wala", "hindi", "isn't", "isnt", "won't", "wont",
-       "doesn't", "doesnt", "aren't", "arent", "stopped", "never", "no"}
+       "doesn't", "doesnt", "aren't", "arent", "stopped", "quit", "ceased", "never", "no"}
 CANNOT = {"cannot", "can't", "cant", "unable"}
 WORKING = {"working", "work", "works", "gana", "mogana", "mo-gana", "mugana", "gumana",
            "gumagana", "gagana", "nagana", "andar", "moandar", "mo-andar", "mowork",
@@ -59,13 +65,14 @@ AUX = {"can", "mo", "mu", "ma", "ni", "ga", "ka", "nag", "ning", "be", "to", "lo
 
 _PARTICLES = {"na", "man", "lang", "ra", "gyud", "jud", "gihapon", "pa", "lagi", "pud", "pod",
               "po", "naman", "talaga", "rin", "din", "also", "too", "still", "really", "kaayo",
-              "just", "already", "again", "usab", "karon", "now", "ngayon", "ba"}
+              "just", "already", "again", "usab", "karon", "now", "ngayon", "ba", "bigla", "biglang",
+              "talagang"}
 _THE = {"ang", "the", "our", "among", "atong", "aming", "ating", "yung", "iyong", "ung", "both",
         "y", "nay"}
 _PLACE = {"front", "office", "desk", "fo", "reception", "lobby", "restaurant", "cafe", "outlet",
           "outlets", "bar", "hotel", "resort", "property", "site", "solea", "here", "there",
           "dinhi", "diri", "dito", "namo", "namin", "office's", "cashier"}
-_NETWORK = {"connection", "internet", "network", "wifi", "wi-fi"}
+_NETWORK = {"connection", "koneksyon", "koneksiyon", "internet", "network", "wifi", "wi-fi"}
 _SYSTEM_WORDS = _NETWORK | {"system", "systems", "server", "servers", "database", "cloud",
                             "machine", "machines", "terminals", "workstations", "app",
                             "application", "program", "software"}
@@ -126,7 +133,8 @@ CALM = {"fine", "okay", "ok", "working", "earlier", "ganina", "kanina", "kagabii
         "in", "at", "about", "regarding"}
 
 # People who can't serve guests: "no one can order", "dili mi maka check in".
-MANY = WE | {"guest", "guests", "customer", "customers", "staff", "users", "cashiers", "lahat",
+MANY = WE | {"kaming", "front", "reception", "receptionists", "waiters", "guest", "guests",
+             "customer", "customers", "staff", "users", "cashiers", "lahat",
              "tanan", "all", "us", "outlets"}
 SERVE = {"order", "orders", "pay", "bayad", "bill", "serve", "transact", "sell", "baligya", "work",
          "trabaho", "proceed", "process", "settle", "operate", "open", "access", "use", "gamit",
@@ -138,6 +146,72 @@ TROUBLE_STEMS = ("froz", "freez", "hang", "nag-hang", "na-hang", "naghang", "nah
 WAITING = {"waiting", "naghulat", "naghihintay", "naghintay", "queue", "nagpila", "complaining",
            "nagreklamo"}
 
+# ---- the broader rule (FR-104): the system is named, and it stopped, people can't get at
+# it, or it is in trouble for everyone, whatever the exact words or their order ----
+_AFFIX_RE = re.compile(r"^(?:nagka|naka|naga|nag|ning|na|ni|mi|mo|mu|mag|ma|ga|gi|um)-?(?=[a-z]{3})")
+# It stopped. Said of the whole system, this alone is an outage.
+STOPPED = {
+    "shutdown", "stop", "stopped", "stops", "off", "hunong", "undang", "hinto", "tigil", "collapse",
+    "collapsed", "bagsak", "tumba", "disconnect", "disconnected", "disconnects", "disconnecting",
+    "down", "blackout", "outage", "guba", "sira", "patay", "matay", "crash", "crashed", "crashes",
+    "crashing", "kaput",
+    "dead", "died", "dies", "gone", "black", "blank", "failed", "failing", "fails", "unreachable",
+    "inaccessible", "unusable", "unresponsive", "kicked", "kicking", "kicks", "putol", "busted",
+    "huminto", "tumigil",
+    "bumagsak", "natumba", "namatay", "nasira", "nahinto", "nahunong", "inoperative"}
+# Words for "it works", "it opens", "we get in", to follow a "not".
+_USE_RE = re.compile(
+    r"[a-z]{0,8}-?(?:gamit|gana|andar|bukas|buksan|bukasan|abli|sulod|sudlan|pasok|lihok|balik|konek)"
+    r"(?:an|in|on|han|ta|ted)?"
+    r"|(?:[a-z]{2,6}-|ma|maka|mag|nag|na)?(?:open|load|connect|start|respond|work|access|run"
+    r"|launch|boot|function|on|use)"
+    r"|(?:open|load|connect|start|respond|work|function|runn|launch|boot|us)ing"
+    r"|opens|loads|connects|starts|responds|works|used|usable|accessible|reachable|reach|up|enter"
+    r"|available|get|back|coming|let|letting|log|login|log-in|nagla-load")
+_WHO_RE = re.compile(r"(?:maka|naka|kaka|makapag|nakapag|ka)-?(?:[a-z]{3,})?")
+NEGATED = NOT | CANNOT | NO_ONE | {
+    "indi", "waay", "way", "wa", "don't", "dont", "refuses", "refusing", "couldn't", "couldnt",
+    "noone", "none", "zero", "locked"}
+PERSON_NOT = CANNOT | NO_ONE | {"couldn't", "couldnt", "noone", "none", "zero", "locked", "don't",
+                                "dont"}
+US = WE | {"us", "kaming", "tayo", "tayong", "kita", "staff", "users", "cashiers", "cashier",
+           "waiters", "receptionists", "receptionist", "team", "department", "nobody", "noone", "lahat",
+           "tanan", "all", "outlets", "front", "fo", "office", "reception"}
+EVERYONE = {"everyone", "everybody", "nobody", "noone", "whole", "entire", "tibuok", "buong"}
+EVERY = {"all", "tanan", "lahat", "every", "each", "both", "any", "kahit", "bisan"}
+_LINK = {"ng", "nga", "mga", "the", "of", "our", "among", "aming", "namo", "namong", "sa", "saang",
+         "saan", "anong", "asa", "asang", "unsang"}
+_TIME = {"day", "night", "morning", "week", "shift", "month", "time", "adlaw", "araw", "gabii", "gabi",
+         "buntag", "umaga", "semana", "buwan", "bulan", "oras"}
+PLACES = {"users", "user", "staff", "outlets", "outlet", "pcs", "computers", "computer", "pc",
+          "terminals", "terminal", "workstations", "workstation", "stations", "station", "units",
+          "unit", "laptops", "laptop", "cashiers", "cashier", "departments", "department", "dept",
+          "properties", "property", "sites", "site", "hotels", "hotel", "resorts", "branches",
+          "people", "tawo", "guests", "guest", "floor", "floors", "offices", "office", "fo",
+          "front", "us", "team", "employees", "empleyado", "counters", "counter", "machines",
+          "receptionists", "waiters"}
+SLOW = {"slow", "hinay", "mabagal", "lag", "lagging", "laggy", "bagal", "dugay", "matagal"}
+ACTING_UP = {"error", "errors", "loko", "loloko", "buang", "bug", "bugged", "glitch", "glitching",
+             "stuck", "gubot", "weird"}
+GOOD = {"okay", "ok", "fine", "salamat", "thanks", "thank"}
+KNOW = {"know", "kabalo", "kahibalo", "kahibaw", "alam", "marunong", "sure", "remember", "how",
+        "unsaon", "paano", "pano", "teach", "allowed", "permission", "need", "want", "gusto"}
+# Another thing in the same clause: that may be what is broken, or what they can't do.
+OTHER_THINGS = {
+    "excel", "word", "windows", "zoom", "teams", "chrome", "website", "aircon", "door", "elevator",
+    "light", "lights", "projector", "gmail", "facebook", "viber", "transaction", "transactions",
+    "payment", "payments", "reservation", "reservations", "booking", "bookings", "room", "rooms",
+    "rate", "rates", "posting", "invoice", "check", "bill", "discount", "field", "setup", "plug",
+    "extension", "lan", "router", "find", "see", "view", "void", "post", "add", "edit", "change",
+    "delete", "update", "makita", "hanap", "mahanap", "pangita", "internet", "wifi", "wi-fi", "price",
+    "prices", "presyo", "name", "profile", "date", "promo", "schedule", "guest's"}
+NEWCOMERS = {"new", "bag-o", "bag-ong", "bagong", "trainee", "trainees", "newly", "ojt", "intern"}
+# "POS shutdown schedule", "POS crashed reports per month": a plan or a record, not an outage.
+RECORDS = {"reports", "history", "logs", "records", "stats", "statistics", "summary", "incidents",
+           "count", "schedule", "procedure", "steps", "plan", "drill", "checklist"}
+
+_SPELLING = {"tanang": "tanan", "pong": "po", "wala'y": "walay", "nang": "na", "naming": "namin",
+             "kaayong": "kaayo"}
 _CLAUSE_RE = re.compile(r"[\n,;:!?()]+|(?<!\d)\.|\.(?!\d)|\s[-\u2013\u2014]+\s"
                         r"|\b(?:but|pero|kaso|however)\b")
 
@@ -190,11 +264,14 @@ def _about_one_part(word: str, after: list[str]) -> bool:
 def _system_is_subject(toks: list[str], i: int) -> bool:
     """False for "akong OPERA", "one POS", "printer POS"."""
     before = toks[:i]
+    if [w for w in before if w not in _PARTICLES | {"ka", "ng"}][-1:] in [[w] for w in ONE]:
+        return False                          # "usa ra ka POS"
     if any(w in MINE or w in ONE for w in before[-2:]) or toks[i + 1:i + 2] and toks[i + 1] in MINE:
         return False
     while before and before[-1] in _THE:
         before = before[:-1]
-    return not before or before[-1] not in PARTS | ONE_DEVICE
+    return not before or before[-1] not in PARTS | ONE_DEVICE \
+        or before[-2:] == ["mo", "function"]
 
 
 def _only_a_place(toks: list[str], i: int) -> bool:
@@ -264,6 +341,120 @@ def _clause_down(toks: list[str]) -> tuple[str, int, int] | None:
     return None
 
 
+def _forms(word: str) -> set[str]:
+    """The word and its bare forms: "nag-error" is "error", "bumubukas" is "bukas",
+    "kumokonekta" is "konekta", "namatay-matay" is "matay"."""
+    out = {word, word[:-2] if word.endswith("ang") else word}       # "gumaganang OPERA"
+    out |= {_AFFIX_RE.sub("", w) for w in out} | {word.split("-")[-1]}
+    for w in list(out):
+        out.add(re.sub(r"^([bdghklmnprst])um(?=[aeiou])", r"\1", w))
+    return out | {re.sub(r"^([a-z][aeiou])(?=\1)", "", w) for w in out}
+
+
+def _troubled(word: str, known: set[str]) -> bool:
+    forms = _forms(word)
+    return bool(forms & known) or any(f.startswith(TROUBLE_STEMS) for f in forms)
+
+
+def _everyone(toks: list[str]) -> bool:
+    """"everyone", "tanan PC", "sa lahat ng terminal"; not "all day", "all my reports"."""
+    for i, w in enumerate(toks):
+        nxt = [t for t in toks[i + 1:i + 5] if t not in _PARTICLES | _LINK | set(SYSTEMS)]
+        if w in EVERYONE and not (nxt and nxt[0] in _TIME):
+            return True
+        if w in EVERY and toks[i - 1:i] != ["at"] and (
+                not nxt or nxt[0] in PLACES | WE | {"kaming", "tayo", "dinhi", "diri", "dito", "here"}
+                or nxt[0] in FILLER - _SYSTEM_WORDS and nxt[0] not in _TIME):
+            return True
+    return False
+
+
+def _every_device(toks: list[str]) -> list[str]:
+    """Without the device in "tanan PC", "every POS terminal": that is everyone, not one PC."""
+    out: list[str] = []
+    for t in toks:
+        linked = [w for w in out[-4:] if w not in _LINK | set(SYSTEMS)]
+        if not (t in ONE_DEVICE and linked and linked[-1] in EVERY):
+            out.append(t)
+    return out
+
+
+def _stopped_at(toks: list[str], j: int, system_at: int) -> bool:
+    """A word at j says the system itself stopped: "nag shutdown ang POS server"."""
+    w, before = toks[j], toks[max(0, j - 3):j]
+    nxt = toks[j + 1] if j + 1 < len(toks) else ""
+    if w == "out" and nxt != "of":            # "has been out for 20 minutes"
+        return j > system_at and bool(before) and before[-1] in {"is", "are", "been", "went", "still"}
+    if not (_forms(w) & STOPPED or w == "shut" and nxt == "down"):
+        return False
+    if nxt in NOT_DOWN_NEXT | {"to"}:
+        return False
+    someone = {"we", "you", "i", "to", "can", "please", "should", "will", "mi", "kami", "pwede",
+               "puwede", "palihug", "must", "not", "never", "dili", "hindi"}
+    if set(before) & someone or before and before[-1] in NOT_DOWN_BEFORE - {"shut"}:
+        return False
+    # "shutdown the POS" asks for it; "nag shutdown ang POS" says it happened
+    return not (w in {"shutdown", "stop", "off", "shut"} and j < system_at
+                and not set(before) & {"nag", "ni", "na", "nga", "mi", "ga"})
+
+
+def _no_use_at(toks: list[str], j: int, everyone: bool) -> int | None:
+    """A "not" at j says people can't use the system: where that ends."""
+    w, many = toks[j], everyone or bool(set(toks) & US)
+    if w not in NEGATED:
+        return None
+    for k in range(j + 1, min(len(toks), j + 7)):
+        t = toks[k]
+        if _WHO_RE.fullmatch(t) and many and t not in {"kay", "kang", "kaayo", "kami", "kaming"}:
+            return k + 1                      # "di na mi ka process", whatever they can't do
+        if not any(_USE_RE.fullmatch(f) for f in _forms(t)):
+            continue
+        if toks[k + 1:k + 2] and toks[k + 1] in NOT_DOWN_NEXT \
+                or t == "on" and toks[k - 1] not in {"mo", "ma", "turn"} \
+                or w in {"don't", "dont"} and t in {"use", "access", "using"}:
+            return None                       # "not working properly", "we don't use OPERA"
+        person = w in PERSON_NOT or t in {"use", "access", "reach", "enter", "using", "get", "let",
+                                          "letting", "log", "login", "log-in"}
+        return k + 1 if not person or many or w in NO_ONE | {"noone", "none"} else None
+    if w in {"no", "zero", "wala", "walay", "walang", "waay", "way", "wa", "without"} \
+            and not set(toks) & REQUESTS:
+        rest = [t for t in toks[j + 1:] if t not in _PARTICLES]
+        if rest and rest[0] in SYSTEMS:
+            return toks.index(rest[0], j) + 1     # "front desk has no OPERA right now"
+    if w in CANNOT | {"locked"} and many:
+        return j + 1                          # "we are locked out of OPERA"
+    return None
+
+
+def _clause_unusable(toks: list[str]) -> tuple[str, int, int] | None:
+    """The broader rule: this clause is about the whole system, and it stopped, people can't
+    use it, or it is in trouble for everyone. Slow alone never counts."""
+    at = next((k for k, w in enumerate(toks) if w in SYSTEMS and _system_is_subject(toks, k)), None)
+    if at is None:
+        return None
+    words, everyone = set(toks), _everyone(toks)
+    shown = {"screen", "screens", "display", "login", "log"} if everyone else set()
+    if any(a in {"mo", "mu", "mag", "not", "to"} and b == "function" for a, b in zip(toks, toks[1:])):
+        shown = shown | {"function"}          # "wala na mo function ang OPERA"
+    about_else = PARTS - shown | ONE_DEVICE | OTHER_THINGS | ONE | NEWCOMERS | KNOW | SOMETIMES | SLOW \
+        | GOOD | RECORDS | {"if", "when", "kung", "kapag", "what"}
+    if words & about_else or toks[at + 1:at + 2] and toks[at + 1].isdigit() \
+            or words & (MINE | {"i", "ako", "me", "i'm"}) and not everyone:
+        return None
+    system = SYSTEMS[toks[at]]
+    # "PIN pad sa POS dili mo respond": what comes before "sa POS" is the thing that failed
+    part = _only_a_place(toks, at) and not everyone and not words & US
+    for j in range(at if part else len(toks)):
+        if _stopped_at(toks, j, at):
+            return system, min(at, j), max(at, j) + 1
+        end = _no_use_at(toks, j, everyone)
+        if end:
+            return system, min(at, j), max(at + 1, end)
+    if everyone and any(_troubled(w, TROUBLE - SLOW | ACTING_UP) for w in toks):
+        return system, at, len(toks)          # "OPERA froze for everyone at front desk"
+    return None
+
+
 def _conditional(toks: list[str], start: int) -> bool:
     near = toks[max(0, start - 3):start]
     while near and near[0] not in CONDITIONS:
@@ -282,10 +473,17 @@ def _over(toks: list[str], start: int, end: int, question: bool) -> bool:
     """The outage in this clause is over: "why was the POS down this morning?", "opera
     down last week", "down ang opera kagabii okay na karon". Not when it goes on."""
     tail = toks[end:]
+    if tail and (tail[0] in RECORDS or tail[0] == "report" and tail[1:2]
+                 and tail[1] in {"for", "per", "of", "sa", "ng"}):
+        return True                           # "POS crashed reports per month"
     if not set(tail) & (_NETWORK | set(SYSTEMS)) and _says_back(tail):
         return True
     if set(toks) & ONGOING or any(a == "na" and b == "naman" for a, b in zip(toks, toks[1:])):
         return False
+    if any(a in {"many", "much", "ilang", "pila", "how"} and b in {
+            "times", "hours", "often", "long", "beses", "oras", "ka", "kadaghan"}
+            for a, b in zip(toks, toks[1:])):
+        return True                           # "how many times did the POS crash this month"
     k = start
     while k and toks[k - 1] in _THE | set(SYSTEMS) | {"and", "ug"}:
         k -= 1
@@ -299,8 +497,12 @@ def _only_asking(toks: list[str], end: int, question: bool) -> bool:
     so. "Why is OPERA down?" says so."""
     if set(toks) & WHY:
         return False
-    return toks[0] in {"is", "are", "was"} or "ba" in toks or \
-        question and all(w in FILLER for w in toks[end:])
+    # "did the OPERA outage affect the night audit?", but not "did you know OPERA is down?"
+    asked = toks[0] in {"did", "does", "has", "have"} and len(toks) > 1 and \
+        toks[1] in _THE | set(SYSTEMS) and not set(toks) & ONGOING
+    return toks[0] in {"is", "are", "was"} or "ba" in toks or question and (
+        asked or all(w in FILLER | {"daw", "raw", "kuno", "kono", "right", "diba"}
+                     for w in toks[end:]))
 
 
 def _says_back(toks: list[str]) -> bool:
@@ -343,9 +545,13 @@ def _people_stopped(toks: list[str]) -> bool:
                    if toks[k] == "able" or re.match(r"(?:maka|naka)", toks[k])]
         else:
             continue
-        if not can or set(toks[:i]) & CONDITIONS:
+        if not can or set(toks[:i]) & (CONDITIONS | NEWCOMERS):
             continue
         rest = toks[can[0]:]
+        if set(rest[:3]) & {"void", "edit", "change", "split", "transfer", "move", "delete",
+        "find", "see",
+                            "print", "reprint", "cancel", "merge"}:
+            continue                          # "we can't void an order": one function
         if set(rest) & (ONE_DEVICE | MINE | SOMETIMES | PARTS - {"order", "orders", "login", "log"}):
             continue
         verbs = [_PREFIX_RE.sub("", w) for w in rest[:6]]
@@ -367,13 +573,21 @@ def _system_named(toks: list[str]) -> str | None:
     return None
 
 
-def _in_trouble(toks: list[str]) -> bool:
+def _in_trouble(toks: list[str], slow: bool = True) -> bool:
     if {"okay", "ok", "fine"} & set(toks) or _past_time(toks) and not set(toks) & ONGOING:
         return False
-    if set(toks) & PARTS:
+    if set(toks) & PARTS or not slow and set(toks) & SLOW:
         return False
-    return any(w in TROUBLE or w.startswith(TROUBLE_STEMS) for w in toks) or \
+    return any(_troubled(w, TROUBLE | ACTING_UP | STOPPED) or w in NEGATED for w in toks) or \
         all(w in FILLER or w in SYSTEMS for w in toks)
+
+
+def _all_affected(toks: list[str]) -> bool:
+    """"Tanan outlet apektado", "everyone is stuck", "all terminals": said beside a system
+    in trouble, and not about something else."""
+    return _everyone(toks) and not set(toks) & (
+        set(SYSTEMS) | PARTS | OTHER_THINGS | _NETWORK | SOMETIMES | KNOW
+        | {"okay", "ok", "fine", "except", "thanks", "salamat", "slow", "hinay", "mabagal"})
 
 
 def _guests_stopped(clauses: list[list[str]]) -> str | None:
@@ -381,7 +595,8 @@ def _guests_stopped(clauses: list[list[str]]) -> str | None:
     order", "dili mi maka check in sa OPERA"."""
     stopped = [toks for toks in clauses if _people_stopped(toks)
                and (not _past_time(toks) or set(toks) & ONGOING)]
-    if not stopped:
+    affected = len(clauses) > 1 and any(_all_affected(toks) for toks in clauses)
+    if not stopped and not affected:
         return None
     for toks in stopped:
         if _system_named(toks):
@@ -389,7 +604,8 @@ def _guests_stopped(clauses: list[list[str]]) -> str | None:
         if set(toks) & set(SYSTEMS):
             return None
     for toks in clauses:
-        if _system_named(toks) and _in_trouble(toks):
+        # slow and nobody can order is an outage; slow in all outlets is still only slow
+        if _system_named(toks) and _in_trouble(toks, slow=bool(stopped)):
             return _system_named(toks)
     return None
 
@@ -416,9 +632,9 @@ def _clauses(text: str) -> list[tuple[list[str], bool]]:
     out, at, folded = [], 0, fold(text)
     for m in list(_CLAUSE_RE.finditer(folded)) + [None]:
         part, mark = folded[at:m.start() if m else None], m.group() if m else ""
-        toks = [t for t in (w.strip("-'") for w in raw_tokens(part)) if t]
+        toks = [_SPELLING.get(t, t) for t in (w.strip("-'") for w in raw_tokens(part)) if t]
         if toks:
-            out.append((toks, "?" in mark))
+            out.append((_every_device(toks), "?" in mark))
         at = m.end() if m else at
     return out
 
@@ -441,7 +657,7 @@ def system_down(text: str, category: str | None = None) -> str | None:
     marked = _clauses(text)
     clauses = [toks for toks, _ in marked]
     for n, (toks, question) in enumerate(marked):
-        found = _clause_down(toks)
+        found = _clause_down(toks) or _clause_unusable(toks)
         here = [SYSTEMS[w] for w in toks if w in SYSTEMS]
         if not found and named and not here:
             for j in range(len(toks)):
