@@ -107,7 +107,8 @@ WHY = {"why", "ngano", "nganong", "bakit"}
 ASKING = WHY | {"what", "when", "how", "who", "unsa", "unsay", "naunsa", "ano", "anong", "kinsa",
                 "sino", "kanus-a", "kailan", "pila", "gaano"}
 # Clearly over when it is about these ("last week" and "2 days ago" are in _past_time).
-PAST = {"yesterday", "gahapon", "kahapon", "kagabii", "kagabi", "kaniadto", "kaniadtong",
+PAST = {"adto", "adtong", "kagahapon", "yesterday", "gahapon", "kahapon", "kagabii", "kagabi",
+        "kaniadto", "kaniadtong",
         "niadto", "niadtong", "noong", "nakaraan", "nakaraang", "miaging", "milabay",
         "milabayng"}
 # "A while ago", maybe still going: over only in a question.
@@ -115,6 +116,7 @@ EARLIER = {"ganina", "ganiha", "kanina", "earlier"}
 LAST = {"last", "previous"}
 LAST_WHAT = {"night", "week", "month", "year", "time", "weekend", "shift", "monday", "tuesday",
              "wednesday", "thursday", "friday", "saturday", "sunday"}
+WEEKDAYS = {"lunes", "martes", "miyerkules", "huwebes", "biyernes", "sabado", "domingo", "linggo"}
 DAYS = {"day", "days", "week", "weeks", "month", "months"}
 # It started then and goes on: "since last night", "down gihapon", "kanina pa".
 STILL = {"since", "sukad", "sugod", "still", "gihapon", "until", "till", "til", "hangtod",
@@ -457,15 +459,15 @@ def _clause_unusable(toks: list[str]) -> tuple[str, int, int] | None:
 
 def _conditional(toks: list[str], start: int) -> bool:
     near = toks[max(0, start - 3):start]
-    while near and near[0] not in CONDITIONS:
-        near = near[1:]
-    return bool(near) and all(w in CONDITIONS | FILLER for w in near)
+    return any(w in CONDITIONS and all(x in CONDITIONS | FILLER for x in near[k:])
+               for k, w in enumerate(near))
 
 
 def _past_time(toks: list[str]) -> bool:
     """"yesterday", "last week", "2 days ago", "the other day"."""
     return bool(PAST & set(toks)) or any(
-        a in LAST and b in LAST_WHAT or a in DAYS and b == "ago" or a == "other" and b == "day"
+        a in LAST and b in LAST_WHAT or a in {"katong", "adtong"} and b in LAST_WHAT | WEEKDAYS
+        or a in DAYS and b == "ago" or a == "other" and b == "day"
         for a, b in zip(toks, toks[1:]))
 
 
@@ -627,6 +629,120 @@ def _happening_now(clauses: list[list[str]], system: str) -> bool:
     return False
 
 
+# ---- the internet or Wi-Fi itself (Dy's rule: a whole site without internet is a P1) ----
+# The words for it are swapped for one name that SYSTEMS knows, so every rule above reads
+# "walay internet sa resort" the way it reads "walay OPERA sa resort".
+_NET = "theinternet"
+SYSTEMS[_NET] = "network"
+_NET_WORD = r"(?:internet|inet|intrnet|internt|interent|enternet|wi-?\s?fi|wiffi|wify|network|lan|isp|pldt|converge|starlink)"
+_CONNECTION = r"(?:connections?|connectivity|koneksyon|koneksiyon)"
+_NET_MORE = rf"(?:{_CONNECTION}|signal|service|access|line|linya|system|provider)"
+_NET_RE = re.compile(rf"\b(?:{_NET_WORD}(?:\s+(?:{_NET_WORD}|{_NET_MORE}))*"
+                     r"|net(?!\s+(?:pay|rate|amount|income|total|revenue|sales|salary|price))"
+                     r")(?![\w-])")
+_CONNECTION_RE = re.compile(rf"\b{_CONNECTION}\b")
+# Other ways to say the same, put into words the rules above know.
+_NET_SAY = [(re.compile(a), b) for a, b in (
+    (r"\b(maka|naka|ka)-(?=[a-z]{3})", r"\1 "),
+    (rf"\b(?:signal|{_CONNECTION})\s+(?:ang|yung|sa|ng|on|in|for|of|to|with)\s+"
+     rf"(?:the\s+|among\s+|aming\s+)?(?={_NET})", ""),
+    (r"\b(?:do|does|did)(?:n't|nt| not)\s+have\b(?:\s+any)?", "no"),
+    (r"\bpa\s+(?:gihapon|rin|din)\b", "gihapon"),
+    (rf"\b(wala|walay|walang|no|without)\s+(?:(?:gihapon|more|any|stable|working|available)\s+)+"
+     rf"(?={_NET})", "walay still "),
+    (rf"\b(?:nawal?an|na?putlan|nawad-an)\s+(?:(?:po|na|mi|kami|ta|pud)\s+)*(?:ng|ug|og|sa)\s+"
+     rf"(?={_NET})", "walay "),
+    (rf"\b(?:lost|lose)\s+(?=(?:all\s+)?{_NET})", "down ang "),
+    (rf"\bnot\s+getting\s+(?:any\s+)?(?={_NET})", "no "),
+    (rf"(?<={_NET}\s)(?:loss|failed)\b", "down"),
+    (r"\b(?:nobody|no\s?one)\s+can\s+(?:get|go)\s+online\b", f"{_NET} down"),
+    (rf"\b(?:nawala|nawad-an|lost|ayaw(?:\s+na)?)\s+(?:ang|yung|ng|the|our)\s+(?={_NET})", "down ang "),
+    (rf"(?<={_NET}\s)(?:(was|is|got)\s+)?cut\b", "down"),
+    (rf"\b(?:maka|naka|mo|mag)(?:pag)?-(?={_NET})", "maka connect sa "),
+    (r"\b(?:dropped|dropping|drops|failure|disappeared|vanished)\b", "down"),
+    (r"\b(?:not|can't|cant|cannot|won't|dili|di|hindi)\s+(?:be\s+|mo\s+|ma\s+)?"
+     r"(?:detected|visible|showing|appearing|found|makita)\b", "not working"),
+    (r"\b(?:walang|walay|nobody|no\s?one)\s+(?:can\s+)?(?:makak?a?\s?)?(?:connect|konek)\b", f"{_NET} down"),
+    (r"(?:^|(?<=[,.;:!?\n]))\s*wala\s+gihapon\s*(?=$|[,.;:!?\n])", f" {_NET} down"),
+    (r"\bmi\s+(?=hunong|undang|shutdown|off|down|crash|patay|guba)", "ni "),
+    (rf"\b(?<=been )without\s+(?={_NET})", "no "),
+    (rf"\bwa(?:ay)?\b(?=(?:\s+\w+){{0,2}}\s+{_NET})", "walay"),
+    (rf"({_NET}\b[^,.;:!?\n]*?)(?<!\bo )(?<!\bor )(?<!\bkung )"
+     r"\bwala(?:\s+(?:na|nay|gihapon|gyud|jud|po))*\s*(?=$|[,.;:!?\n])", r"\1 down "),
+    (r"\b(?:tay|tayo|tayong|ta|miy)\b", "mi"),
+    (r"\b(?:mga\s+)?(?:guests?(?<=s)|customers|visitors|clients|tenants|occupants|students)\b", "users"),
+    (r"\bmga\s+(?:guest|bisita|customer|tawo|tao|staff|user|empleyado)\b", "users"))]
+# "network printer", "wifi password", "internet explorer": that thing, not the internet.
+_NET_THING = {"name", "drive", "folder", "switch", "port", "adapter", "adaptor", "settings",
+              "explorer", "banking", "cafe", "card", "voucher", "vouchers", "code", "key", "pass",
+              "ssid", "pin", "bill", "plan", "speed", "icon", "driver", "drivers", "error",
+              "credentials", "needed", "required", "necessary", "access-point", "extender",
+              "repeater", "camera", "cameras"}
+_NET_DEVICE = ONE_DEVICE | {"phone", "cellphone", "cp", "iphone", "android", "ipad", "tv", "printer",
+                            "desktop", "macbook", "mac", "notebook", "tab", "device", "gadget",
+                            "camera", "scanner", "selpon", "cctv", "iptv", "dvr", "nvr", "biometrics", "lock"}
+_NET_ONE = {"i", "i'm", "im", "i've", "me", "ako", "ko", "koy", "kog", "nako", "akong", "akoa", "aking",
+            "akin", "my", "mine", "myself", "kong", "sakin", "nakong", "his", "her", "iyang", "niya",
+            "niyang", "siya", "she", "he", "boss", "one", "usa", "isang", "isa", "single"}
+
+_NET_OTHERS = {"even", "bisan", "pati", "others", "uban", "iba", "also", "too", "apil", "colleagues",
+               "officemates", "kauban", "multiple", "several", "many", "daghan", "marami"}
+
+
+def _name_the_internet(text: str) -> str:
+    folded = fold(text)
+    out = _NET_RE.sub(_NET, folded)
+    if _NET not in out and not set(raw_tokens(out)) & (set(SYSTEMS) | PARTS | ONE_DEVICE):
+        out = _CONNECTION_RE.sub(_NET, out)   # "no connection since 8 AM"
+    for said, known in _NET_SAY if _NET in out else ():
+        out = said.sub(known, out)
+    return out
+
+
+def _one_person_or_device(toks: list[str]) -> bool:
+    """"akong laptop", "a guest", "room 305": not the whole site."""
+    for i, w in enumerate(toks):
+        nxt = toks[i + 1] if i + 1 < len(toks) else ""
+        if w in _NET_ONE or w in _NET_DEVICE or w in {"room", "rm", "villa"} and nxt[:1].isdigit():
+            return True
+        if w in {"maka", "naka", "unable"} | CANNOT | PERSON_NOT - NO_ONE - {"none", "zero"} \
+                and _NET in toks[i:] and not set(toks) & (US | {"users"}):
+            return True                       # "dili maka connect sa wifi": only the writer
+        if w in {"guest", "users"} and re.search(r"\b\d{3,4}\b", " ".join(toks[i + 1:i + 4])):
+            return True                       # "guest sa 1102 walay wifi"
+        if w in {"a", "another", "the"} and nxt in {"guest", "user", "colleague", "staff", "employee"}:
+            return True
+    return False
+
+
+def internet_down(text: str, category: str | None = None) -> bool:
+    """The internet or Wi-Fi is down, and nothing says it is only one person or one device."""
+    if category in {"pc", "printer", "phone", "cctv"}:
+        return False
+    named = _name_the_internet(text)
+    clauses = [toks for toks, _ in _clauses(named)]
+    # "all staff", "bisan akong phone", "the others too": more than one person.
+    shared = any(_everyone(toks) or set(toks) & _NET_OTHERS for toks in clauses)
+    for toks in clauses:
+        nexts = {b for a, b in zip(toks, toks[1:]) if a == _NET}
+        if _NET in toks and toks[0] in CONDITIONS - SOMETIMES:
+            return False                      # "pag walang internet, paano mag check in?"
+        if nexts & (_NET_THING | PARTS | _NET_DEVICE) or not shared and _one_person_or_device(toks):
+            return False
+    return system_down(named, "network" if category == "network" else None) == "network"
+
+
+def internet_trouble(text: str, category: str | None = None) -> bool:
+    """Any internet or Wi-Fi fault, slow included; not a password, a how-to or a request."""
+    clauses = [toks for toks, _ in _clauses(_name_the_internet(text))]
+    words = {w for toks in clauses for w in toks}
+    if category != "network" and _NET not in words or words & {"password", "pass", "pw", "voucher"}:
+        return False
+    weak = {"hina", "mahina", "weak", "luya", "intermittent", "choppy", "spotty"}
+    return any(_troubled(w, TROUBLE | SLOW | ACTING_UP | STOPPED | LOST | weak) or w in NEGATED - {"way"}
+               for w in words)
+
+
 def _clauses(text: str) -> list[tuple[list[str], bool]]:
     """The text in clauses, each as (words, whether it ends in a question mark)."""
     out, at, folded = [], 0, fold(text)
@@ -640,11 +756,12 @@ def _clauses(text: str) -> list[tuple[list[str], bool]]:
 
 
 def about_system(text: str, category: str | None = None) -> bool:
-    """OPERA or the POS comes up at all. Answers that are not a P1 then end with "If everyone
-    is affected, call MIS now", because staff will always find a wording the rules miss.
+    """OPERA or the POS comes up at all, or the internet or Wi-Fi has a fault.
+    Answers that are not a P1 then end with "If everyone is affected, call MIS now", because
+    staff will always find a wording the rules miss.
     Menu and price updates are requests, so they don't need it."""
     return category in ("opera", "pos") or category != "pos_menu" and any(
-        w in SYSTEMS for w in raw_tokens(text))
+        w in SYSTEMS for w in raw_tokens(text)) or internet_trouble(text, category)
 
 
 def asks_about_the_past(text: str) -> bool:
@@ -661,7 +778,7 @@ def asks_about_the_past(text: str) -> bool:
 def system_down(text: str, category: str | None = None) -> str | None:
     """"opera" or "pos" when the text says that system is down, else None. category is
     the one picked on the ticket form, so "System is down" under OPERA counts too."""
-    picked = named = category if category in ("opera", "pos") else None
+    picked = named = category if category in ("opera", "pos", "network") else None
     marked = _clauses(text)
     clauses = [toks for toks, _ in marked]
     for n, (toks, question) in enumerate(marked):

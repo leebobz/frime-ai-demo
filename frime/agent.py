@@ -627,9 +627,10 @@ class Frime:
             t = self._open_ticket(s, person)
             s.urgent_ticket = t["number"]
             msg = warn + self._ticket_text(s, t, "urgent_opened")
-            # OPERA or POS down: no self-help steps. They can't fix an outage, and on a
+            # OPERA, POS or internet down: no self-help steps. They can't fix an outage, and on a
             # phone they push "call MIS now" off the screen.
-            outage = tri.category in ("opera", "pos") or system_down(issue_text) is not None
+            outage = (tri.category in ("opera", "pos", "network")
+                      or system_down(issue_text) is not None)
             if strong and not outage:
                 art = self.kb.get(best["kb_no"])
                 msg += "\n\n" + line("kb_intro", s.lang, kb=art["kb_no"], title=art["title"]) \

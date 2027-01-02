@@ -18,6 +18,7 @@ CEB_MARKERS = {
     "kaayo", "unsa", "unsaon", "naa", "na", "man", "lang", "palihug", "kay", "nag",
     "mo", "maka", "nganong", "ngano", "sukad", "kagabii", "karon", "gihapon", "okay na",
     "hinay", "nakalimtan", "gisi", "nagisi", "guba", "tanan", "diri", "didto", "salamat",
+    "mi", "ra", "og", "pud", "koy", "unsay", "jud", "gyud",
 }
 TL_MARKERS = {
     "ang", "ng", "mga", "hindi", "wala", "walang", "ayaw", "ko", "ako", "po", "naman",
@@ -27,7 +28,8 @@ TL_MARKERS = {
 # Words that only one of the two uses, to break ties.
 CEB_ONLY = {"dili", "walay", "akong", "nako", "kaayo", "unsa", "unsaon", "naa", "ug",
             "nganong", "ngano", "sukad", "kagabii", "karon", "gihapon", "nakalimtan",
-            "tanan", "hinay", "guba", "gisi", "nagisi", "palihug", "mo"}
+            "tanan", "hinay", "guba", "gisi", "nagisi", "palihug", "mo", "koy", "unsay", "jud",
+            "gyud"}
 TL_ONLY = {"hindi", "ng", "mga", "walang", "ako", "po", "naman", "paano", "bakit", "sira",
            "gumana", "gumagana", "mabagal", "lahat", "kasi", "yung", "nakalimutan", "rin",
            "din", "ba"}

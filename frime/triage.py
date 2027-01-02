@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from .lang import concepts, fold, raw_tokens
-from .outage import asks_about_the_past, system_down
+from .outage import asks_about_the_past, internet_down, system_down
 from .roster import Person, Roster
 
 # Concept words (after lang.concepts) that point to a category. First hit wins
@@ -142,7 +142,12 @@ def triage(conn: sqlite3.Connection, requester: Person, text: str,
            password_reset: bool = False) -> Triage:
     reasons: list[str] = []
     words = set(concepts(text)) | set(raw_tokens(text))
-    down = system_down(text, category)
+    # No internet takes OPERA and the POS with it, so the internet is the one to fix.
+    no_internet = internet_down(text, category)
+    down = "network" if no_internet and category in (None, "network", "other") \
+        else system_down(text, None if category == "network" else category) or ("network" if no_internet else None)
+    if category == "other" and down == "network":
+        category = None                       # "Other" on the form: they weren't sure
 
     if category:
         reasons.append(f"category {category} set by requester")
@@ -153,7 +158,8 @@ def triage(conn: sqlite3.Connection, requester: Person, text: str,
             # "OPERA down, dili mi maka login": the system, not an account. An internet
             # outage that takes OPERA with it stays a network ticket.
             category = down
-            reasons.append(f"category {down}: the system itself is down")
+            reasons.append(f"category {down}: the "
+                           f"{'internet' if down == 'network' else 'system'} itself is down")
     if password_reset:
         category = "access"
         reasons.append("password or account reset: identity check required")
@@ -173,7 +179,8 @@ def triage(conn: sqlite3.Connection, requester: Person, text: str,
         reasons.append("many users affected and service down")
     elif down:
         priority = 1
-        reasons.append(f"{down.upper()} down: guests or a whole site stopped")
+        reasons.append(f"{'internet' if down == 'network' else down.upper()} down: "
+                       "guests or a whole site stopped")
     elif category in ("opera", "pos") and (is_down or "slow" in words):
         priority = 2
         reasons.append("guest-facing system not working or slow")
