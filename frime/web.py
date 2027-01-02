@@ -59,6 +59,23 @@ def data_uri(name: str) -> str:
     return "data:image/svg+xml;base64," + b64.b64encode((BRAND / name).read_bytes()).decode("ascii")
 
 
+APP_ICONS = ("app-icon-180.png", "app-icon-192.png", "app-icon-512.png")      # full squares, drawn from sodesk-icon.svg
+
+
+def app_manifest(name: str = PRODUCT_NAME) -> str:
+    """What a phone reads on "Add to Home Screen": name, icon, and opening without the browser bar.
+    Addresses are relative, so the GitHub Pages demo can use it under its own folder. There is no
+    service worker on purpose: nothing is kept offline, so an update shows on the next open."""
+    icon = lambda px, **kw: {"src": f"brand/app-icon-{px}.png", "sizes": f"{px}x{px}",  # noqa: E731
+                             "type": "image/png", **kw}
+    return json.dumps({
+        "name": name, "short_name": name, "description": "Solea Help Desk", "lang": "en",
+        "start_url": "./", "scope": "./", "display": "standalone",
+        "background_color": "#ffffff", "theme_color": "#1d79b8",
+        "icons": [icon(192), icon(512), icon(512, purpose="maskable")],
+    }, indent=1)
+
+
 def product_mark(name: str) -> str:
     """The wordmark: the second word of a CamelCase name in the light colour ("So<span>Desk</span>")."""
     import html
@@ -324,6 +341,11 @@ def make_handler(app: FrimeApp, lock: threading.Lock):
         def _dispatch(self, method: str) -> None:
             if method == "GET" and urlparse(self.path).path in ("/", "/index.html"):
                 return self._send(200, page_html().encode(), "text/html; charset=utf-8")
+            if method == "GET" and urlparse(self.path).path == "/manifest.webmanifest":
+                return self._send(200, app_manifest().encode(), "application/manifest+json; charset=utf-8")
+            icon = urlparse(self.path).path.removeprefix("/brand/")
+            if method == "GET" and icon in APP_ICONS:       # only these names, nothing else in the folder
+                return self._send(200, (BRAND / icon).read_bytes(), "image/png")
             n = int(self.headers.get("Content-Length") or 0)
             limit = body_limit(app, method, urlparse(self.path).path)
             if n > limit:

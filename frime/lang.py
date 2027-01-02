@@ -172,9 +172,9 @@ LINES = {
         "tl": "Gumawa ako ng ticket {number} ({priority}, {category}). Si {assignee} ang aasikaso. Pwede mong i-check anumang oras sa My tickets.",
     },
     "urgent_opened": {
-        "en": "This looks urgent, so I opened ticket {number} right away ({priority}). {assignee} has it, and the MIS heads are notified.",
-        "ceb": "Morag urgent ni, so naghimo dayon ko ug ticket {number} ({priority}). Naa na kang {assignee}, ug na-notify na ang mga MIS head.",
-        "tl": "Mukhang urgent ito, kaya gumawa agad ako ng ticket {number} ({priority}). Hawak na ni {assignee}, at na-notify na ang mga MIS head.",
+        "en": "This looks urgent, so I opened ticket {number} right away ({priority}). It is assigned to {assignee}. Please also call MIS now, because {product} does not send alerts yet.",
+        "ceb": "Morag urgent ni, so naghimo dayon ko ug ticket {number} ({priority}). Naka-assign ni kang {assignee}. Palihug tawagi pud dayon ang MIS, kay dili pa maka-send ug alert ang {product}.",
+        "tl": "Mukhang urgent ito, kaya gumawa agad ako ng ticket {number} ({priority}). Naka-assign ito kay {assignee}. Pakitawagan din agad ang MIS, dahil hindi pa nakakapagpadala ng alert ang {product}.",
     },
     "password_warning": {
         "en": "Please don't send passwords in chat. I removed it from the log. MIS will never ask for your password. If you think someone saw it, change it or tell MIS.",

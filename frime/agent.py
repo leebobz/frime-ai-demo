@@ -263,15 +263,25 @@ class Frime:
 
     @staticmethod
     def _article_text(art: dict, lang: str, manuals: list[dict] | None = None) -> str:
-        parts = [line("kb_intro", lang, kb=art["kb_no"], title=art["title"]), art["steps"]]
+        intro = line("kb_intro", lang, kb=art["kb_no"], title=art["title"])
+        parts = [intro, art["steps"]]
         if art["escalate"]:
             parts.append(art["escalate"])
         if manuals:
             parts.append(line("kb_manual", lang, manuals="; ".join(
                 f"{m['man_no']} {m['title']}" for m in manuals)))
         parts.append(line("kb_followup", lang) + "\n" + line("kb_ask_ai", lang))
-        # Article text was filtered when it was saved; filter again on the way out.
-        return redact_secrets("\n\n".join(parts))[0]
+        # Article text was filtered when it was saved; filter again on the way out. The
+        # article and manual numbers are the app's own, and staff need them.
+        text = "\n\n".join(parts)
+        at = text.index(art["kb_no"])
+        own = [(at, at + len(art["kb_no"]) + 1)]                    # with its ":"
+        if manuals:
+            at = text.index("\n\n" + line("kb_manual", lang, manuals=""), len(intro))
+            for m in manuals:
+                at = text.index(m["man_no"], at)
+                own.append((at, at + len(m["man_no"])))
+        return redact_secrets(text, own=tuple(own))[0]
 
     def _snippets(self, question: str, property_code: str | None, hits: list[dict],
                   article: dict | None = None) -> list[dict]:
@@ -570,7 +580,7 @@ class Frime:
         # 7. an issue: triage, then knowledge base, then model
         s.issue.append(text)
         s.urgent_ticket = None
-        issue_text = " ".join(s.issue)
+        issue_text = "\n".join(s.issue)      # one message per line, as on the ticket
         tri = triage(self.conn, person, issue_text)
         hits = (self.kb.search(text, property=tri.property)
                 or self.kb.search(issue_text, property=tri.property))

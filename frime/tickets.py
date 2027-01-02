@@ -166,7 +166,8 @@ class TicketService:
                         f"Identity check required before any reset. {PRODUCT_NAME} does not reset passwords.")
         if tri.priority == "P1" or assignee is None:
             # Escalate to the site's area head (Bohol: Giovanni, Mactan and Cebu:
-            # Manuel, the other BW Group sites: Dy). A P1 also alerts the MIS Head.
+            # Manuel, the other BW Group sites: Dy). A P1 also goes to the MIS Head.
+            # Nothing is sent to them yet, so the note must not say they were told.
             head = self.roster.area_head(tri.property)
             notify = [head.person_id] if head else []
             if tri.priority == "P1":
@@ -174,7 +175,8 @@ class TicketService:
             notify = list(dict.fromkeys(notify))
             names = ", ".join(self._name(n) for n in notify) or "MIS"
             self._event(tid, "FRIME", "escalated",
-                        f"{names} notified" + (" (P1)" if tri.priority == "P1" else " (no tech matched)"),
+                        f"For {names}" + (" (P1)" if tri.priority == "P1" else " (no tech matched)")
+                        + f". {PRODUCT_NAME} does not send alerts yet, so please tell them.",
                         internal=True, notify=notify)
         self.conn.commit()
         self.audit.log("ticket.created", requester.person_id, requester.role, number=number,

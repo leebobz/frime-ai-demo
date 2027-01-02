@@ -1383,10 +1383,13 @@ def _round6_spans(text: str, cards: bool) -> list[tuple[int, int]]:
     return spans
 
 
-def redact_secrets(text: str) -> tuple[str, bool]:
+def redact_secrets(text: str, own: tuple[tuple[int, int], ...] = ()) -> tuple[str, bool]:
     """Return (text with secrets replaced, whether anything was redacted). Card
     numbers keep their last 4 digits; on their own they don't count as a secret
-    the model must not see, because the rest of the number is gone."""
+    the model must not see, because the rest of the number is gone.
+
+    own: (start, end) of text the app itself put in, like "KB-0006:" in an answer's first
+    line. It is never a secret, so it stays; everything around it is filtered as usual."""
     cards = _card_spans(text)
     spans = _merge(_secret_spans(text) + _sweep_spans(text) + _layer_spans(text) +
                    _round6_spans(text, bool(cards)) + _owner_word_spans(text) +
@@ -1402,6 +1405,7 @@ def redact_secrets(text: str) -> tuple[str, bool]:
                  if not (e <= pw_at and _DEVICE_NAME_RE.match(text[s:e]) and _is_asset(text[s:e]))]
     # Already hidden text stays as it is, so it never shows as "[[redacted]]" (FR-60).
     done = [m.span() for m in re.finditer(r"\[redacted\]|\[card ending \d{4}\]", text)]
+    done = sorted(done + list(own))
     spans = [(s, e) for s, e in spans
              if not any(ds <= s and e <= de for ds, de in done)]
     trimmed = []
